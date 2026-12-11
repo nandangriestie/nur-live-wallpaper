@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' app: data: blob:; media-src 'self' app: blob: data:; style-src 'self' 'unsafe-inline' app:; script-src 'self' app:; connect-src 'self' app:" />
+  <title>Nur Live Wallpaper</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="bg"></canvas>
+  <div id="veil"></div>
+
+  <div id="app">
+    <!-- Menu bar ala macOS -->
+    <header id="menubar" class="glass-bar">
+      <div class="mb-left">
+        <button class="mb-logo" data-action="settings" title="Nur">
+          <svg viewBox="0 0 24 24"><path d="M15.5 3.2a9 9 0 1 0 5.3 13.4A7.4 7.4 0 0 1 15.5 3.2Z" fill="currentColor"/><path d="m18.6 4.6.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z" fill="currentColor"/></svg>
+        </button>
+        <span class="mb-app">Nur</span>
+        <button class="mb-item" data-action="new-event">Jadwal</button>
+        <button class="mb-item" data-action="new-todo">Tugas</button>
+        <button class="mb-item" data-action="new-note">Catatan</button>
+        <button class="mb-item" data-action="settings">Pengaturan</button>
+      </div>
+      <div class="mb-right">
+        <span class="mb-chip" id="mb-next"></span>
+        <span class="mb-chip" id="mb-loc"></span>
+        <span class="mb-chip" id="mb-hijri"></span>
+        <span class="mb-chip strong" id="mb-clock"></span>
+      </div>
+    </header>
+
+    <!-- Ikon desktop -->
+    <section id="icons" aria-label="Ikon desktop"></section>
+
+    <!-- Hero: jam & tanggal -->
+    <section id="hero">
+      <div class="greet" id="greet"></div>
+      <div class="clock" id="clock"><span class="hh">00</span><span class="colon">:</span><span class="mm">00</span></div>
+      <div class="date" id="date"></div>
+      <div class="hijri" id="hijri"></div>
+      <div class="next-pill glass" id="next-pill"></div>
+      <div class="duha-pill" id="duha-pill" hidden></div>
+      <figure class="ayah" id="ayah"></figure>
+    </section>
+
+    <!-- Widget -->
+    <section id="widgets">
+      <div class="col">
+        <article class="card" id="card-prayer"></article>
+        <article class="card" id="card-calendar"></article>
+      </div>
+      <div class="col">
+        <article class="card" id="card-agenda"></article>
+        <article class="card" id="card-todo"></article>
+        <article class="card" id="card-notes"></article>
+      </div>
+    </section>
+  </div>
+
+  <div id="toasts"></div>
+  <div id="adzan-bar" hidden></div>
+  <div id="modal-root"></div>
+  <div id="ctx" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

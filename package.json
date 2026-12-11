@@ -1,0 +1,37 @@
+{
+  "name": "nur-live-wallpaper",
+  "productName": "Nur Live Wallpaper",
+  "version": "1.0.0",
+  "description": "Live wallpaper Windows 11 — jadwal kerja, catatan, to-do, waktu shalat, adzan, kalender Hijriah, ikon desktop ala macOS. Three.js + Electron.",
+  "main": "main.js",
+  "author": "nanda",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test-lock": "electron . --test-lock",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "koffi": "^2.9.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  },
+  "build": {
+    "appId": "id.nanda.nurwallpaper",
+    "productName": "Nur Live Wallpaper",
+    "win": {
+      "target": "nsis"
+    },
+    "files": [
+      "**/*",
+      "!dist/**"
+    ]
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "koffi@2.16.4": true
+  }
+}

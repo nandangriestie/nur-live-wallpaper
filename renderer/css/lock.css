@@ -1,0 +1,92 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: #030612; color: #f4f7ff;
+  font-family: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+[hidden] { display: none !important; }
+#lock-bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+.wrap {
+  position: relative; z-index: 2; width: 100%; height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 2rem;
+  background: radial-gradient(circle at 50% 45%, rgba(16, 26, 56, 0.25), rgba(3, 5, 14, 0.78) 78%);
+}
+
+.badge {
+  padding: .45rem 1.1rem; border-radius: 999px; font-size: .92rem; font-weight: 600;
+  color: #ffe3a8; background: rgba(255, 210, 122, 0.1);
+  border: 1px solid rgba(255, 210, 122, 0.28); backdrop-filter: blur(20px);
+  letter-spacing: .03em; margin-bottom: 1.4rem;
+}
+
+.ar-call {
+  font-family: "Traditional Arabic", "Amiri", serif;
+  font-size: clamp(2.4rem, 4.5vw, 3.8rem); line-height: 1.4;
+  color: #ffd98e; text-shadow: 0 0 36px rgba(255, 210, 122, 0.4);
+}
+.title {
+  font-size: clamp(2.1rem, 3.8vw, 3.3rem); font-weight: 700; letter-spacing: -.02em;
+  background: linear-gradient(180deg, #ffffff 20%, rgba(215, 232, 255, 0.72));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  margin-top: .2rem;
+}
+.sub {
+  margin-top: .5rem; font-size: 1.05rem; color: rgba(226, 234, 255, 0.68);
+  max-width: 34rem; line-height: 1.5;
+}
+
+.ring-wrap {
+  position: relative; width: 16.5rem; height: 16.5rem; margin: 2.2rem 0 1.6rem;
+}
+.ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); filter: drop-shadow(0 0 24px rgba(126, 240, 207, 0.25)); }
+.ring-wrap .bg { stroke: rgba(255, 255, 255, 0.08); }
+.ring-wrap .fg { stroke: url(#lkGrad); stroke-linecap: round; transition: stroke-dashoffset .8s linear; }
+.ring-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+}
+.rem-label { font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; color: rgba(226, 234, 255, 0.52); }
+.rem-time {
+  font-size: 3.6rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  letter-spacing: -.03em; line-height: 1.1; margin: .15rem 0;
+}
+.rem-end { font-size: .88rem; color: #7ef0cf; font-weight: 600; }
+
+.audio-pill {
+  display: inline-flex; align-items: center; gap: .8rem;
+  padding: .5rem .7rem .5rem 1.1rem; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(20px); font-size: .9rem; margin-bottom: 1.2rem;
+}
+.audio-pill .wave { display: flex; gap: 3px; align-items: center; height: 1.1rem; }
+.audio-pill .wave i { width: 3px; border-radius: 3px; background: #ffd27a; animation: w 1s ease-in-out infinite; }
+.audio-pill .wave i:nth-child(2) { animation-delay: .15s; }
+.audio-pill .wave i:nth-child(3) { animation-delay: .3s; }
+.audio-pill .wave i:nth-child(4) { animation-delay: .45s; }
+@keyframes w { 0%, 100% { height: 28%; } 50% { height: 100%; } }
+.audio-pill button {
+  padding: .3rem .75rem; border-radius: 999px; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, 0.14); color: #fff; font: inherit; font-size: .82rem; font-weight: 600;
+}
+.audio-pill button:hover { background: rgba(255, 255, 255, 0.24); }
+
+.doa { max-width: 38rem; margin-top: .5rem; }
+.doa .ar { font-family: "Traditional Arabic", "Amiri", serif; font-size: 1.55rem; color: rgba(255, 255, 255, 0.88); line-height: 1.7; }
+.doa .tr { font-size: .9rem; color: rgba(226, 234, 255, 0.56); font-style: italic; margin-top: .25rem; }
+
+.emg-wrap { position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%); }
+.emg-btn {
+  position: relative; overflow: hidden; padding: .6rem 1.3rem; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.6); font: inherit; font-size: .82rem; font-weight: 600;
+  cursor: pointer; backdrop-filter: blur(16px); transition: border-color .2s, color .2s;
+}
+.emg-btn:hover { border-color: rgba(255, 130, 145, 0.5); color: #fff; }
+.emg-fill {
+  position: absolute; inset: 0; width: 0%; background: linear-gradient(90deg, rgba(255, 122, 138, 0.45), rgba(255, 210, 122, 0.45));
+  pointer-events: none; transition: width .08s linear;
+}
+.emg-text { position: relative; z-index: 1; }

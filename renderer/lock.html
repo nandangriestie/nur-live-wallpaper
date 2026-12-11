@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' app: data: blob:; media-src 'self' app: blob: data:; style-src 'self' 'unsafe-inline' app:; script-src 'self' app:; connect-src 'self' app:" />
+  <title>Waktu Shalat — Nur</title>
+  <link rel="stylesheet" href="css/lock.css" />
+</head>
+<body>
+  <canvas id="lock-bg"></canvas>
+
+  <main class="wrap">
+    <div class="badge" id="loc-badge">🕌 Memuat waktu shalat…</div>
+
+    <div class="ar-call">حَيَّ عَلَى الصَّلَاةِ</div>
+    <h1 class="title" id="pr-title">Waktu Shalat</h1>
+    <p class="sub" id="pr-sub">Komputer dikunci sementara agar Anda dapat menunaikan shalat dengan tenang.</p>
+
+    <div class="ring-wrap">
+      <svg viewBox="0 0 240 240">
+        <defs>
+          <linearGradient id="lkGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#ffd27a"/>
+            <stop offset="55%" stop-color="#7ef0cf"/>
+            <stop offset="100%" stop-color="#57c7ff"/>
+          </linearGradient>
+        </defs>
+        <circle class="bg" cx="120" cy="120" r="106" fill="none" stroke-width="6"/>
+        <circle class="fg" id="ring-fg" cx="120" cy="120" r="106" fill="none" stroke-width="7"/>
+      </svg>
+      <div class="ring-center">
+        <div class="rem-label">Kembali normal dalam</div>
+        <div class="rem-time" id="rem-time">15:00</div>
+        <div class="rem-end" id="rem-end"></div>
+      </div>
+    </div>
+
+    <div class="audio-pill" id="audio-pill" hidden>
+      <div class="wave"><i></i><i></i><i></i><i></i></div>
+      <span>Adzan sedang berkumandang</span>
+      <button id="btn-mute">Bisukan</button>
+    </div>
+
+    <blockquote class="doa">
+      <div class="ar">إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَّوْقُوتًا</div>
+      <div class="tr">“Sesungguhnya shalat itu adalah fardhu yang ditentukan waktunya atas orang-orang yang beriman.” — QS. An-Nisa’ : 103</div>
+    </blockquote>
+
+    <div class="emg-wrap" id="emg-wrap" hidden>
+      <button class="emg-btn" id="emg-btn">
+        <span class="emg-fill" id="emg-fill"></span>
+        <span class="emg-text" id="emg-text">Tahan 5 detik untuk buka darurat</span>
+      </button>
+    </div>
+  </main>
+
+  <script type="module" src="js/lock.js"></script>
+</body>
+</html>
