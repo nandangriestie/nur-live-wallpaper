@@ -104,8 +104,53 @@ const ISLAMIC_EVENTS = {
 export function getIslamicEvent(hijri) {
   const key = `${hijri.month}-${hijri.day}`;
   if (ISLAMIC_EVENTS[key]) return ISLAMIC_EVENTS[key];
+  if (hijri.month === 9 && hijri.day >= 21) {
+    return hijri.day % 2 === 1 ? `10 Malam Terakhir (Malam Ganjil ke-${hijri.day})` : `10 Malam Terakhir Ramadhan (Hari ke-${hijri.day})`;
+  }
   if (hijri.day >= 13 && hijri.day <= 15 && hijri.month !== 9 && hijri.month !== 12) {
     return 'Puasa Ayyamul Bidh';
   }
   return null;
+}
+
+/**
+ * Menghitung status Ramadhan saat ini & tanggal Masehi menuju 1 Ramadhan berikutnya.
+ */
+export function getRamadhanStatus(now = new Date(), offsetDays = 0) {
+  const h = gregorianToHijri(now, offsetDays);
+  const inRamadhan = h.month === 9;
+  const isLastTen = inRamadhan && h.day >= 21;
+  const isOddNight = isLastTen && h.day % 2 === 1;
+
+  // Cari 1 Ramadhan berikutnya (jika sedang Ramadhan, cari tahun Hijriah berikutnya)
+  const startOffset = inRamadhan ? 30 : 0;
+  let nextDate = null;
+  let nextYear = h.year + (inRamadhan ? 1 : 0);
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  for (let i = startOffset; i <= 385; i++) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+    const hd = gregorianToHijri(d, offsetDays);
+    if (hd.month === 9 && hd.day === 1) {
+      nextDate = d;
+      nextYear = hd.year;
+      break;
+    }
+  }
+  const msLeft = nextDate ? Math.max(0, nextDate.getTime() - now.getTime()) : 0;
+  const totalSec = Math.floor(msLeft / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+
+  return {
+    inRamadhan,
+    isLastTen,
+    isOddNight,
+    day: h.day,
+    year: h.year,
+    nextDate,
+    nextYear,
+    countdown: { days, hours, minutes, seconds, msLeft },
+  };
 }

@@ -8,6 +8,7 @@ const {
 
 const { Store } = require('./src/main/store');
 const { computePrayerTimes, PRAYERS, LABELS } = require('./src/main/prayer');
+const { gregorianToHijri } = require('./src/main/hijri');
 const win32 = require('./src/main/win32');
 const desktop = require('./src/main/desktopIcons');
 const { crescentIcon } = require('./src/main/png');
@@ -296,6 +297,45 @@ function tick() {
     });
   }
 
+  // Pengingat kegiatan Ramadhan & 10 Malam Terakhir
+  const ram = st.ramadhan;
+  if (ram && ram.enabled) {
+    const hij = gregorianToHijri(today, st.hijriOffset || 0);
+    if (hij.month === 9) {
+      const sahurAt = times.imsak.getTime() - (ram.sahurBeforeImsak || 45) * 60000;
+      once(`${dk}:ram:sahur`, now >= sahurAt && now < sahurAt + W, () => {
+        notify(`🌙 Waktunya Sahur (Ramadhan Hari ke-${hij.day})`, `Imsak pukul ${hhmm(times.imsak)}. Jangan lupa niat puasa dan perbanyak istighfar.`, { urgent: true });
+      });
+      if (ram.tilawahTime && /^\d{2}:\d{2}$/.test(ram.tilawahTime)) {
+        const [th, tm] = ram.tilawahTime.split(':').map(Number);
+        const tilAt = new Date(today.getFullYear(), today.getMonth(), today.getDate(), th, tm).getTime();
+        once(`${dk}:ram:tilawah`, now >= tilAt && now < tilAt + W, () => {
+          notify('📖 Pengingat Tilawah Al-Qur’an', `Ramadhan Hari ke-${hij.day} — luangkan waktu membaca Al-Qur’an agar target khatam tercapai.`);
+        });
+      }
+      const iftarAt = times.maghrib.getTime() - (ram.iftarBeforeMaghrib || 15) * 60000;
+      once(`${dk}:ram:iftar`, now >= iftarAt && now < iftarAt + W, () => {
+        notify(`🌅 ${ram.iftarBeforeMaghrib || 15} Menit Menuju Berbuka Puasa`, `Maghrib pukul ${hhmm(times.maghrib)}. Siapkan takjil dan panjatkan doa menjelang berbuka.`, { urgent: true });
+      });
+      const tarawihAt = times.isya.getTime() + (ram.tarawihAfterIsya || 15) * 60000;
+      once(`${dk}:ram:tarawih`, now >= tarawihAt && now < tarawihAt + W, () => {
+        notify('🕌 Waktunya Shalat Tarawih & Witir', `Ramadhan Malam ke-${hij.day + 1}. Mari hidupkan malam Ramadhan dengan qiyam.`, { urgent: true });
+      });
+      if (ram.lastTenRemind && hij.day >= 20) {
+        const nightNum = hij.day + 1;
+        const maghribPlus = times.maghrib.getTime() + 10 * 60000;
+        once(`${dk}:ram:l10-eve`, nightNum >= 21 && nightNum <= 30 && now >= maghribPlus && now < maghribPlus + W, () => {
+          const ganjil = nightNum % 2 === 1 ? ' (Malam Ganjil — Raih Lailatul Qadar!)' : '';
+          notify(`✨ 10 Malam Terakhir — Malam ke-${nightNum}${ganjil}`, 'Perbanyak doa: Allahumma innaka ‘afuwwun tuhibbul ‘afwa fa‘fu ‘anni, i’tikaf, dan tilawah.', { urgent: true });
+        });
+        const qiyamAt = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 2, 30).getTime();
+        once(`${dk}:ram:l10-qiyam`, hij.day >= 21 && now >= qiyamAt && now < qiyamAt + W, () => {
+          notify(`✨ Qiyamul Lail — 10 Malam Terakhir (Hari ke-${hij.day})`, 'Bangun untuk Tahajud, dzikir, dan memohon ampunan di sepertiga malam terakhir.', { urgent: true });
+        });
+      }
+    }
+  }
+
   for (const ev of store.get('events')) {
     if (!ev.start || !occursOn(ev, today)) continue;
     const [h, m] = ev.start.split(':').map(Number);
@@ -343,7 +383,7 @@ function serializeTimes(t) { return Object.fromEntries(Object.entries(t).map(([k
 
 function registerIpc() {
   ipcMain.handle('state:get', () => ({
-    settings: S(), events: store.get('events'), todos: store.get('todos'), notes: store.get('notes'),
+    settings: S(), events: store.get('events'), todos: store.get('todos'), notes: store.get('notes'), ramadhanLog: store.get('ramadhanLog') || {},
     embedded, win32: win32.available, version: app.getVersion(), lock: lockState ? { prayer: lockState.prayer, end: lockState.end } : null,
   }));
   ipcMain.handle('settings:patch', (_e, patch) => {
@@ -355,7 +395,7 @@ function registerIpc() {
     return st;
   });
   ipcMain.handle('data:set', (_e, key, value) => {
-    if (!['events', 'todos', 'notes'].includes(key)) return false;
+    if (!['events', 'todos', 'notes', 'ramadhanLog'].includes(key)) return false;
     store.set(key, value);
     return true;
   });

@@ -2,11 +2,11 @@
  * Kontroler utama Nur Live Wallpaper (renderer).
  */
 import { WallpaperScene } from './scene.js';
-import { gregorianToHijri, getIslamicEvent, GREG_MONTHS_ID, DAYS_ID } from './hijri.js';
+import { gregorianToHijri, getIslamicEvent, getRamadhanStatus, GREG_MONTHS_ID, DAYS_ID } from './hijri.js';
 import { renderMacIcon } from './macIcons.js';
 import { adzanPlayer } from './adzan.js';
 import { ICONS } from './icons.js';
-import { openEventModal, openNoteModal, openSettingsModal } from './modals.js';
+import { openEventModal, openNoteModal, openSettingsModal, openRamadhanModal } from './modals.js';
 import { VERIFIED_AYAHS } from './quran.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -34,6 +34,7 @@ const state = {
   events: [],
   todos: [],
   notes: [],
+  ramadhanLog: {},
   prayer: null,
   desktop: [],
   selectedIcon: null,
@@ -112,6 +113,7 @@ function fmtCountdown(ms) {
 
 let lastClockMetaKey = '';
 let lastNextKey = '';
+let lastRamKey = '';
 
 /* ======================== Render Hero & Menu Bar ======================== */
 function renderClock(force = false) {
@@ -171,6 +173,58 @@ function renderClock(force = false) {
     if (mbCd) mbCd.textContent = cdStr;
     const npCd = document.getElementById('np-cd');
     if (npCd) npCd.textContent = cdStr;
+  }
+
+  // Update Ramadhan Pill (Hitung Mundur 1 Ramadhan / Bulan Ramadhan / 10 Malam Terakhir)
+  const ramPill = document.getElementById('ramadhan-pill');
+  if (ramPill) {
+    const rs = getRamadhanStatus(now, state.settings?.hijriOffset || 0);
+    const ramKey = `${rs.inRamadhan}-${rs.isLastTen}-${rs.isOddNight}-${rs.day}-${rs.nextYear}-${rs.countdown.days}`;
+    if (force || ramKey !== lastRamKey) {
+      lastRamKey = ramKey;
+      ramPill.classList.toggle('last10', rs.isLastTen);
+      if (rs.isLastTen) {
+        ramPill.innerHTML = `
+          <span class="rp-ico">${ICONS.sparkle}</span>
+          <span class="rp-txt">
+            <b>10 Malam Terakhir · Malam ke-${rs.day}${rs.isOddNight ? ' (Ganjil)' : ''}</b>
+            <small>Raih Lailatul Qadar · Klik untuk doa & kegiatan</small>
+          </span>
+          <span class="rp-cd" id="rp-cd">★ Lailatul Qadar</span>
+        `;
+      } else if (rs.inRamadhan) {
+        const mag = state.prayer?.today?.maghrib;
+        const toMag = mag && ms < mag ? `Berbuka -${fmtCountdown(mag - ms)}` : `Hari ${rs.day}/30`;
+        ramPill.innerHTML = `
+          <span class="rp-ico">${ICONS.moon}</span>
+          <span class="rp-txt">
+            <b>Ramadhan Hari ke-${rs.day} / 30</b>
+            <small>Klik untuk checklist ibadah & pengingat Ramadhan</small>
+          </span>
+          <span class="rp-cd" id="rp-cd">${toMag}</span>
+        `;
+      } else {
+        const tgl = rs.nextDate ? `${rs.nextDate.getDate()} ${GREG_MONTHS_ID[rs.nextDate.getMonth()].slice(0, 3)} ${rs.nextDate.getFullYear()}` : '';
+        ramPill.innerHTML = `
+          <span class="rp-ico">${ICONS.moon}</span>
+          <span class="rp-txt">
+            <b>Menuju 1 Ramadhan ${rs.nextYear} H</b>
+            <small>Perkiraan ${tgl} · Klik untuk jadwal & 10 malam terakhir</small>
+          </span>
+          <span class="rp-cd" id="rp-cd">${rs.countdown.days}h ${pad(rs.countdown.hours)}:${pad(rs.countdown.minutes)}:${pad(rs.countdown.seconds)}</span>
+        `;
+      }
+    } else {
+      const rpCd = document.getElementById('rp-cd');
+      if (rpCd && !rs.isLastTen) {
+        if (rs.inRamadhan) {
+          const mag = state.prayer?.today?.maghrib;
+          rpCd.textContent = mag && ms < mag ? `Berbuka -${fmtCountdown(mag - ms)}` : `Hari ${rs.day}/30`;
+        } else {
+          rpCd.textContent = `${rs.countdown.days}h ${pad(rs.countdown.hours)}:${pad(rs.countdown.minutes)}:${pad(rs.countdown.seconds)}`;
+        }
+      }
+    }
   }
 
   // Update progress ring di kartu shalat
@@ -829,6 +883,31 @@ function openSettings() {
   });
 }
 
+function openRamadhanHub() {
+  const tk = dayKey(new Date());
+  openRamadhanModal({
+    settings: state.settings,
+    prayer: state.prayer,
+    ramadhanLog: state.ramadhanLog,
+    todayKey: tk,
+    onToggleActivity: async (id) => {
+      if (!state.ramadhanLog[tk]) state.ramadhanLog[tk] = {};
+      state.ramadhanLog[tk][id] = !state.ramadhanLog[tk][id];
+      await window.nur.setData('ramadhanLog', state.ramadhanLog);
+    },
+    onAddCustomActivity: async (title) => {
+      const list = [...(state.settings?.ramadhan?.customActivities || [])];
+      list.push({ id: 'rc-' + Date.now().toString(36), title, desc: 'Kegiatan Ramadhan kustom', time: 'Harian', custom: true });
+      await patchSettings({ ramadhan: { customActivities: list } });
+    },
+    onDeleteCustomActivity: async (id) => {
+      const list = (state.settings?.ramadhan?.customActivities || []).filter((x) => x.id !== id);
+      await patchSettings({ ramadhan: { customActivities: list } });
+    },
+    onOpenSettings: () => openSettings(),
+  });
+}
+
 async function refreshPrayer() {
   state.prayer = await window.nur.prayer();
   renderClock();
@@ -848,6 +927,7 @@ async function init() {
   state.events = initData.events || [];
   state.todos = initData.todos || [];
   state.notes = initData.notes || [];
+  state.ramadhanLog = initData.ramadhanLog || {};
 
   // Mulai Three.js scene
   scene = new WallpaperScene(document.getElementById('bg'), {
@@ -861,11 +941,13 @@ async function init() {
     b.onclick = () => {
       const a = b.dataset.action;
       if (a === 'settings') openSettings();
+      else if (a === 'ramadhan') openRamadhanHub();
       else if (a === 'new-event') openNewEvent(state.selectedDate);
       else if (a === 'new-todo') document.getElementById('td-inp')?.focus();
       else if (a === 'new-note') openNoteModal({ onSave: saveNote, onDelete: deleteNote });
     };
   });
+  document.getElementById('ramadhan-pill')?.addEventListener('click', () => openRamadhanHub());
 
   // Aktifkan fokus keyboard Win32 setiap kali input/textarea/select difokuskan
   const isEditable = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');

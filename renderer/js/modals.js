@@ -3,10 +3,13 @@
  */
 import { ICONS } from './icons.js';
 import { CITIES } from './cities.js';
+import { getRamadhanStatus, GREG_MONTHS_ID, DAYS_ID } from './hijri.js';
 
 const root = () => document.getElementById('modal-root');
+let modalCleanup = null;
 
 export function closeModal() {
+  if (modalCleanup) { modalCleanup(); modalCleanup = null; }
   const el = root().firstElementChild;
   if (!el) return;
   window.nur.focusInput(false);
@@ -225,6 +228,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         <h2>Pengaturan</h2>
         <button data-tab="prayer" class="on"><span class="si" style="background:linear-gradient(135deg,#2dd4bf,#0284c7)">${ICONS.mosque}</span>Shalat & Lokasi</button>
         <button data-tab="adzan"><span class="si" style="background:linear-gradient(135deg,#f59e0b,#ea580c)">${ICONS.volume}</span>Adzan & Duha</button>
+        <button data-tab="ramadhan"><span class="si" style="background:linear-gradient(135deg,#eab308,#10b981)">${ICONS.moon}</span>Ramadhan</button>
         <button data-tab="lock"><span class="si" style="background:linear-gradient(135deg,#f43f5e,#9333ea)">${ICONS.lock}</span>Kunci Shalat</button>
         <button data-tab="display"><span class="si" style="background:linear-gradient(135deg,#6366f1,#3b82f6)">${ICONS.monitor}</span>Tampilan & Sistem</button>
         <div class="grow"></div>
@@ -381,6 +385,54 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         body.querySelector('#s-duha-after').onchange = (e) => patch({ duha: { afterStart: Number(e.target.value) } });
       }
 
+      else if (tab === 'ramadhan') {
+        title.textContent = 'Pengingat Ramadhan & 10 Malam Terakhir';
+        const r = cur.ramadhan || { enabled: true, sahurBeforeImsak: 45, iftarBeforeMaghrib: 15, tarawihAfterIsya: 15, tilawahTime: '06:30', lastTenRemind: true };
+        body.innerHTML = `
+          <div class="note-box">
+            Saat memasuki bulan suci Ramadhan, pengingat kegiatan harian (Sahur, Tilawah, Berbuka, Tarawih) dan pengingat khusus <b>10 Malam Terakhir (Lailatul Qadar)</b> akan aktif otomatis.
+          </div>
+          <div class="group">
+            <div class="gi">
+              <div class="gl"><b>Aktifkan Pengingat Kegiatan Ramadhan</b><small>Notifikasi otomatis selama bulan Ramadhan</small></div>
+              <button class="switch ${r.enabled ? 'on' : ''}" id="s-ram-en"></button>
+            </div>
+            <div class="gi">
+              <div class="gl"><b>Pengingat Sahur</b><small>Berapa menit sebelum waktu Imsak</small></div>
+              <select class="inp" id="s-ram-sahur">
+                ${[30, 45, 60, 90].map((m) => `<option value="${m}" ${(r.sahurBeforeImsak || 45) === m ? 'selected' : ''}>${m} menit sebelum Imsak</option>`).join('')}
+              </select>
+            </div>
+            <div class="gi">
+              <div class="gl"><b>Pengingat Tilawah Al-Qur’an Harian</b><small>Jam pengingat membaca Al-Qur’an setiap hari</small></div>
+              <input class="inp" type="time" id="s-ram-til" value="${escHtml(r.tilawahTime || '06:30')}" />
+            </div>
+            <div class="gi">
+              <div class="gl"><b>Pengingat Persiapan Berbuka Puasa</b><small>Menjelang waktu Maghrib</small></div>
+              <select class="inp" id="s-ram-iftar">
+                ${[5, 10, 15, 20, 30].map((m) => `<option value="${m}" ${(r.iftarBeforeMaghrib || 15) === m ? 'selected' : ''}>${m} menit sebelum Maghrib</option>`).join('')}
+              </select>
+            </div>
+            <div class="gi">
+              <div class="gl"><b>Pengingat Shalat Tarawih & Witir</b><small>Setelah masuk waktu Isya</small></div>
+              <select class="inp" id="s-ram-tar">
+                ${[10, 15, 20, 30].map((m) => `<option value="${m}" ${(r.tarawihAfterIsya || 15) === m ? 'selected' : ''}>${m} menit setelah Isya</option>`).join('')}
+              </select>
+            </div>
+            <div class="gi">
+              <div class="gl"><b>Pengingat 10 Malam Terakhir (Lailatul Qadar)</b><small>Notifikasi ba’da Maghrib (penanda malam ganjil) & Qiyamul Lail 02:30</small></div>
+              <button class="switch ${r.lastTenRemind !== false ? 'on' : ''}" id="s-ram-l10"></button>
+            </div>
+          </div>
+        `;
+        body.querySelector('#s-ram-en').onclick = () => patch({ ramadhan: { enabled: !r.enabled } });
+        body.querySelector('#s-ram-sahur').onchange = (e) => patch({ ramadhan: { sahurBeforeImsak: Number(e.target.value) } });
+        body.querySelector('#s-ram-til').onchange = (e) => patch({ ramadhan: { tilawahTime: e.target.value || '06:30' } });
+        body.querySelector('#s-ram-iftar').onchange = (e) => patch({ ramadhan: { iftarBeforeMaghrib: Number(e.target.value) } });
+        body.querySelector('#s-ram-tar').onchange = (e) => patch({ ramadhan: { tarawihAfterIsya: Number(e.target.value) } });
+        body.querySelector('#s-ram-l10').onclick = () => patch({ ramadhan: { lastTenRemind: !(r.lastTenRemind !== false) } });
+      }
+
       else if (tab === 'lock') {
         title.textContent = 'Kunci Layar Waktu Shalat';
         const l = cur.lock;
@@ -526,5 +578,197 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
       }
     }
     renderMain();
+  });
+}
+
+/* ======================== Modal Ramadhan Hub ======================== */
+const DEFAULT_RAMADHAN_ACTIVITIES = [
+  { id: 'sahur', title: 'Sahur & Niat Puasa', desc: 'Makan sahur penuh berkah sebelum Imsak', time: 'Pra-Imsak' },
+  { id: 'puasa', title: 'Puasa Ramadhan', desc: 'Menjaga lisan, pandangan, dan amal seharian', time: 'Subuh – Maghrib' },
+  { id: 'tilawah', title: 'Tilawah Al-Qur’an (Target 1 Juz)', desc: 'Membaca & tadabbur Al-Qur’an harian', time: 'Harian' },
+  { id: 'dzikir', title: 'Dzikir Pagi & Petang', desc: 'Memperbanyak istighfar & shalawat', time: 'Pagi & Sore' },
+  { id: 'sedekah', title: 'Sedekah Harian / Berbagi Takjil', desc: 'Bersedekah walau sedikit setiap hari', time: 'Fleksibel' },
+  { id: 'tarawih', title: 'Shalat Tarawih & Witir', desc: 'Menghidupkan malam Ramadhan berjamaah/sendiri', time: 'Ba’da Isya' },
+  { id: 'qiyam', title: 'Qiyamul Lail / I’tikaf (10 Malam Terakhir)', desc: 'Tahajud, doa Lailatul Qadar, & munajat malam', time: '02:30 – Subuh' },
+];
+
+export function openRamadhanModal({ settings, prayer, ramadhanLog, todayKey, onToggleActivity, onAddCustomActivity, onDeleteCustomActivity, onOpenSettings }) {
+  const off = settings?.hijriOffset || 0;
+  const st0 = getRamadhanStatus(new Date(), off);
+  let tab = st0.isLastTen ? 'last10' : st0.inRamadhan ? 'activities' : 'countdown';
+  const ram = settings?.ramadhan || {};
+  const pad = (n) => String(n).padStart(2, '0');
+  const hhmm = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+  const targetDateStr = st0.nextDate
+    ? `${DAYS_ID[st0.nextDate.getDay()]}, ${st0.nextDate.getDate()} ${GREG_MONTHS_ID[st0.nextDate.getMonth()]} ${st0.nextDate.getFullYear()}`
+    : '';
+
+  const headline = st0.isLastTen
+    ? `10 Malam Terakhir · Ramadhan Hari ke-${st0.day}`
+    : st0.inRamadhan
+      ? `Ramadhan Mubarak · Hari ke-${st0.day} / 30`
+      : `Menuju 1 Ramadhan ${st0.nextYear} H`;
+
+  const subline = st0.isLastTen
+    ? (st0.isOddNight ? 'Malam Ganjil — perbanyak doa, i’tikaf, dan raih kemuliaan Lailatul Qadar.' : 'Perkuat ibadah, tilawah, dan qiyamul lail di 10 malam terakhir Ramadhan.')
+    : st0.inRamadhan
+      ? 'Kelola ibadah harian Ramadhan dan pengingat Sahur, Tilawah, Berbuka, serta Tarawih.'
+      : `Perkiraan jatuh pada ${targetDateStr} (dapat dikoreksi ±2 hari di Pengaturan Hijriah).`;
+
+  openBackdrop(`
+    <div class="modal ram-hub">
+      <div class="ram-hero">
+        <div class="ram-hero-top">
+          <div>
+            <div class="ram-badge">${ICONS.sparkle} ${st0.isLastTen ? 'Lailatul Qadar' : st0.inRamadhan ? 'Bulan Suci Ramadhan' : 'Hitung Mundur Ramadhan'}</div>
+            <h2>${escHtml(headline)}</h2>
+            <p>${escHtml(subline)}</p>
+          </div>
+          <button class="icon-btn" data-close>${ICONS.x}</button>
+        </div>
+        <div class="ram-tabs">
+          <button data-rt="countdown" class="${tab === 'countdown' ? 'on' : ''}">${ICONS.clock} Hitung Mundur</button>
+          <button data-rt="activities" class="${tab === 'activities' ? 'on' : ''}">${ICONS.checklist} Kegiatan Ramadhan</button>
+          <button data-rt="last10" class="${tab === 'last10' ? 'on' : ''}">${ICONS.sparkle} 10 Malam Terakhir</button>
+        </div>
+      </div>
+      <div class="modal-b" id="ram-body" style="padding-top:1rem"></div>
+      <div class="modal-f">
+        <button class="btn sm" id="ram-open-set">${ICONS.settings} Atur Jadwal Pengingat</button>
+        <div class="r"><button class="btn primary sm" data-close>Tutup</button></div>
+      </div>
+    </div>
+  `, (el) => {
+    el.querySelectorAll('[data-close]').forEach((b) => b.onclick = closeModal);
+    el.querySelector('#ram-open-set').onclick = () => { closeModal(); onOpenSettings(); };
+    el.querySelectorAll('.ram-tabs [data-rt]').forEach((b) => {
+      b.onclick = () => {
+        tab = b.dataset.rt;
+        el.querySelectorAll('.ram-tabs [data-rt]').forEach((x) => x.classList.toggle('on', x === b));
+        renderTab();
+      };
+    });
+
+    let cdTimer = null;
+    modalCleanup = () => { if (cdTimer) clearInterval(cdTimer); };
+
+    function renderTab() {
+      if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+      const body = el.querySelector('#ram-body');
+
+      if (tab === 'countdown') {
+        const cur = getRamadhanStatus(new Date(), off);
+        const imsakStr = prayer?.today?.imsak ? hhmm(prayer.today.imsak) : '04:00';
+        const maghribStr = prayer?.today?.maghrib ? hhmm(prayer.today.maghrib) : '18:00';
+        const isyaStr = prayer?.today?.isya ? hhmm(prayer.today.isya) : '19:15';
+
+        body.innerHTML = `
+          <div class="ram-cd">
+            <div class="ram-cd-box"><div class="num" id="rcd-d">${cur.countdown.days}</div><div class="unit">Hari</div></div>
+            <div class="ram-cd-box"><div class="num" id="rcd-h">${pad(cur.countdown.hours)}</div><div class="unit">Jam</div></div>
+            <div class="ram-cd-box"><div class="num" id="rcd-m">${pad(cur.countdown.minutes)}</div><div class="unit">Menit</div></div>
+            <div class="ram-cd-box"><div class="num" id="rcd-s">${pad(cur.countdown.seconds)}</div><div class="unit">Detik</div></div>
+          </div>
+          <div class="lbl" style="margin-top:.3rem">Jadwal Pengingat Otomatis Selama Ramadhan</div>
+          <div class="ram-sched">
+            <div class="ram-sched-item"><div class="ri">${ICONS.moon}</div><div><b>Pengingat Sahur</b><small>${ram.sahurBeforeImsak || 45} mnt sebelum Imsak (${imsakStr})</small></div></div>
+            <div class="ram-sched-item"><div class="ri">${ICONS.sparkle}</div><div><b>Tilawah Al-Qur’an</b><small>Setiap hari pukul ${escHtml(ram.tilawahTime || '06:30')}</small></div></div>
+            <div class="ram-sched-item"><div class="ri">${ICONS.sunset}</div><div><b>Persiapan Berbuka</b><small>${ram.iftarBeforeMaghrib || 15} mnt sebelum Maghrib (${maghribStr})</small></div></div>
+            <div class="ram-sched-item"><div class="ri">${ICONS.mosque}</div><div><b>Tarawih & Witir</b><small>${ram.tarawihAfterIsya || 15} mnt setelah Isya (${isyaStr})</small></div></div>
+          </div>
+          <div class="note-box">
+            <b>Doa Menyambut Ramadhan:</b> “Ya Allah, berkahilah kami di bulan Rajab dan Sya’ban, serta sampaikanlah umur kami hingga bulan Ramadhan.”
+          </div>
+        `;
+        cdTimer = setInterval(() => {
+          const s = getRamadhanStatus(new Date(), off).countdown;
+          const d = body.querySelector('#rcd-d'); if (!d) return;
+          d.textContent = String(s.days);
+          body.querySelector('#rcd-h').textContent = pad(s.hours);
+          body.querySelector('#rcd-m').textContent = pad(s.minutes);
+          body.querySelector('#rcd-s').textContent = pad(s.seconds);
+        }, 1000);
+      }
+
+      else if (tab === 'activities') {
+        const custom = settings?.ramadhan?.customActivities || [];
+        const all = [...DEFAULT_RAMADHAN_ACTIVITIES, ...custom];
+        const doneMap = (ramadhanLog && ramadhanLog[todayKey]) || {};
+        const doneCount = all.filter((a) => doneMap[a.id]).length;
+        const pct = all.length ? Math.round((doneCount / all.length) * 100) : 0;
+
+        body.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="lbl">Target Ibadah Harian Ramadhan</span>
+            <span style="font-size:.82rem;font-weight:700;color:var(--accent)">${doneCount}/${all.length} selesai (${pct}%)</span>
+          </div>
+          <div class="td-progress" style="margin:0"><i style="width:${pct}%"></i></div>
+          <form class="td-add" id="ram-add-form" style="margin:0">
+            <input type="text" id="ram-add-inp" placeholder="Tambah kegiatan Ramadhan sendiri (mis. Kajian Subuh, Hafalan)…" autocomplete="off" />
+            <button type="submit" class="icon-btn primary" title="Tambah">${ICONS.plus}</button>
+          </form>
+          <div class="ram-act-list">
+            ${all.map((a) => `
+              <div class="ram-act ${doneMap[a.id] ? 'done' : ''}" data-aid="${a.id}">
+                <button class="ck" data-ck="${a.id}">${ICONS.check}</button>
+                <div class="tx"><b>${escHtml(a.title)}</b>${a.desc ? `<small>${escHtml(a.desc)}</small>` : ''}</div>
+                <span class="tm">${escHtml(a.time || 'Harian')}</span>
+                ${a.custom ? `<button class="icon-btn" data-del="${a.id}" title="Hapus">${ICONS.x}</button>` : '<span></span>'}
+              </div>
+            `).join('')}
+          </div>
+        `;
+        body.querySelector('#ram-add-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const title = body.querySelector('#ram-add-inp').value.trim();
+          if (!title) return;
+          await onAddCustomActivity(title);
+          renderTab();
+        };
+        body.querySelectorAll('[data-ck]').forEach((b) => {
+          b.onclick = async () => {
+            await onToggleActivity(b.dataset.ck);
+            renderTab();
+          };
+        });
+        body.querySelectorAll('[data-del]').forEach((b) => {
+          b.onclick = async () => {
+            await onDeleteCustomActivity(b.dataset.del);
+            renderTab();
+          };
+        });
+      }
+
+      else if (tab === 'last10') {
+        const cur = getRamadhanStatus(new Date(), off);
+        const nights = Array.from({ length: 10 }, (_, i) => 21 + i);
+        body.innerHTML = `
+          <div class="l10-banner">
+            <div class="ar" lang="ar">اللَّهُمَّ إِنَّكَ عَفُوٌّ تُحِبُّ الْعَفْوَ فَاعْفُ عَنِّي</div>
+            <div class="tr">“Ya Allah, sesungguhnya Engkau Maha Pemaaf dan menyukai pemaafan, maka maafkanlah aku.”</div>
+            <div class="src">Doa Lailatul Qadar · HR. Tirmidzi no. 3513 (Shahih)</div>
+          </div>
+          <div class="lbl" style="margin-top:.2rem">Pelacak 10 Malam Terakhir Ramadhan (Malam Ganjil Ditandai Emas)</div>
+          <div class="l10-grid">
+            ${nights.map((n) => {
+              const odd = n % 2 === 1;
+              const isNow = cur.inRamadhan && cur.day === n;
+              return `
+                <div class="l10-night ${odd ? 'odd' : ''} ${isNow ? 'now' : ''}">
+                  <div class="n">${n}</div>
+                  <div class="tag-s">${odd ? '★ Ganjil' : 'Genap'}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="ram-sched">
+            <div class="ram-sched-item"><div class="ri">${ICONS.mosque}</div><div><b>I’tikaf & Qiyamul Lail</b><small>Pengingat otomatis pukul 02:30 setiap malam 21–30</small></div></div>
+            <div class="ram-sched-item"><div class="ri">${ICONS.sparkle}</div><div><b>Pengingat Malam Ganjil</b><small>Notifikasi khusus ba’da Maghrib di malam 21, 23, 25, 27, 29</small></div></div>
+          </div>
+        `;
+      }
+    }
+    renderTab();
   });
 }

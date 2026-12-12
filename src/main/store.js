@@ -21,6 +21,15 @@ const DEFAULT_DB = {
       emergency: true,
     },
     duha: { enabled: true, afterStart: 15 },
+    ramadhan: {
+      enabled: true,
+      sahurBeforeImsak: 45,
+      iftarBeforeMaghrib: 15,
+      tarawihAfterIsya: 15,
+      tilawahTime: '06:30',
+      lastTenRemind: true,
+      customActivities: [],
+    },
     hijriOffset: 0,
     autostart: true,
     embed: true,
@@ -41,6 +50,7 @@ const DEFAULT_DB = {
   events: [],
   todos: [],
   notes: [],
+  ramadhanLog: {},
 };
 
 function deepMerge(base, over) {
