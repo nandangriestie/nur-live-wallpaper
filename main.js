@@ -9,7 +9,7 @@ const {
 const { Store } = require('./src/main/store');
 const { computePrayerTimes, PRAYERS, LABELS } = require('./src/main/prayer');
 const { gregorianToHijri } = require('./src/main/hijri');
-const win32 = require('./src/main/win32');
+const win32 = require('./src/main/platform');
 const desktop = require('./src/main/desktopIcons');
 const { crescentIcon } = require('./src/main/png');
 
@@ -68,7 +68,7 @@ function notify(title, body, { urgent = false, silent = true } = {}) {
 
 /* ---- Pintasan Start Menu agar notifikasi Windows (toast) muncul saat mode dev ---- */
 function ensureStartMenuShortcut() {
-  if (app.isPackaged) return;
+  if (!win32.isWin || app.isPackaged) return;
   try {
     const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Nur Live Wallpaper.lnk');
     const opts = { target: process.execPath, args: `"${ROOT}"`, appUserModelId: AUMID, description: 'Nur Live Wallpaper', cwd: ROOT };
@@ -77,8 +77,10 @@ function ensureStartMenuShortcut() {
 }
 
 function applyAutostart() {
-  const opts = { openAtLogin: !!S().autostart, args: app.isPackaged ? ['--hidden'] : [ROOT] };
-  if (!app.isPackaged) opts.path = process.execPath;
+  const opts = win32.isMac
+    ? { openAtLogin: !!S().autostart, openAsHidden: true }
+    : { openAtLogin: !!S().autostart, args: app.isPackaged ? ['--hidden'] : [ROOT] };
+  if (win32.isWin && !app.isPackaged) opts.path = process.execPath;
   try { app.setLoginItemSettings(opts); } catch (e) { console.warn(e); }
 }
 
@@ -122,7 +124,7 @@ function broadcastSettings() {
 function createWallpaper() {
   const disp = screen.getPrimaryDisplay();
   const b = disp.bounds, wa = disp.workArea;
-  wallWin = new BrowserWindow({
+  const winOpts = {
     x: b.x, y: b.y, width: b.width, height: b.height,
     frame: false, show: false, skipTaskbar: true, resizable: false, movable: false,
     minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false,
@@ -131,7 +133,12 @@ function createWallpaper() {
       preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true,
       backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', spellcheck: false,
     },
-  });
+  };
+  if (win32.isMac && S().embed) {
+    winOpts.type = 'desktop';
+    winOpts.enableLargerThanScreen = true;
+  }
+  wallWin = new BrowserWindow(winOpts);
   const insets = { top: wa.y - b.y, left: wa.x - b.x, right: b.x + b.width - (wa.x + wa.width), bottom: b.y + b.height - (wa.y + wa.height) };
   wallWin.loadURL(`app://bundle/renderer/index.html?insets=${encodeURIComponent(JSON.stringify(insets))}`);
   wallWin.once('ready-to-show', () => {
@@ -349,7 +356,8 @@ function tick() {
 
 /* ------------------------------ tray ------------------------------ */
 function buildTray() {
-  tray = new Tray(trayImage().resize({ width: 16, height: 16 }));
+  const sz = win32.isMac ? 18 : 16;
+  tray = new Tray(trayImage().resize({ width: sz, height: sz }));
   tray.setToolTip('Nur Live Wallpaper');
   const menu = () => Menu.buildFromTemplate([
     { label: 'Nur Live Wallpaper', enabled: false },
@@ -368,8 +376,8 @@ function buildTray() {
     { label: 'Uji adzan', click: () => send('play-adzan', { prayer: 'dzuhur', test: true }) },
     { label: 'Uji kunci layar (20 detik)', click: () => startLock({ prayer: 'dzuhur', start: Date.now(), end: Date.now() + 20000, playAdzan: false, test: true }) },
     { type: 'separator' },
-    { label: 'Mulai bersama Windows', type: 'checkbox', checked: !!S().autostart, click: (i) => { store.patchSettings({ autostart: i.checked }); applyAutostart(); } },
-    { label: 'Pulihkan ikon desktop Windows', click: () => win32.restoreDesktopIcons() },
+    { label: win32.isMac ? 'Mulai bersama macOS' : 'Mulai bersama Windows', type: 'checkbox', checked: !!S().autostart, click: (i) => { store.patchSettings({ autostart: i.checked }); applyAutostart(); } },
+    { label: win32.isMac ? 'Pulihkan ikon desktop Finder' : 'Pulihkan ikon desktop Windows', click: () => win32.restoreDesktopIcons() },
     { type: 'separator' },
     { label: 'Keluar', click: () => { quitting = true; app.quit(); } },
   ]);
@@ -518,6 +526,7 @@ function registerProtocol() {
 
 /* ------------------------------ lifecycle ------------------------------ */
 app.whenReady().then(async () => {
+  if (win32.isMac && app.dock) app.dock.hide();
   store = new Store(app.getPath('userData'));
   registerProtocol();
   registerIpc();

@@ -5,12 +5,22 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const { app, shell, nativeImage } = require('electron');
 
-const SPECIAL = [
-  { id: 'sp-thispc', name: 'This PC', type: 'special', kind: 'finder', target: 'shell:MyComputerFolder' },
-  { id: 'sp-explorer', name: 'File Explorer', type: 'special', kind: 'folder-app', target: 'explorer' },
-  { id: 'sp-settings', name: 'Pengaturan', type: 'special', kind: 'settings', target: 'ms-settings:' },
-  { id: 'sp-recycle', name: 'Recycle Bin', type: 'special', kind: 'trash', target: 'shell:RecycleBinFolder' },
-];
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
+
+const SPECIAL = IS_MAC
+  ? [
+    { id: 'sp-thispc', name: 'Macintosh HD', type: 'special', kind: 'finder', target: '/' },
+    { id: 'sp-explorer', name: 'Finder', type: 'special', kind: 'folder-app', target: 'finder' },
+    { id: 'sp-settings', name: 'System Settings', type: 'special', kind: 'settings', target: 'x-apple.systempreferences:' },
+    { id: 'sp-recycle', name: 'Trash', type: 'special', kind: 'trash', target: 'trash' },
+  ]
+  : [
+    { id: 'sp-thispc', name: 'This PC', type: 'special', kind: 'finder', target: 'shell:MyComputerFolder' },
+    { id: 'sp-explorer', name: 'File Explorer', type: 'special', kind: 'folder-app', target: 'explorer' },
+    { id: 'sp-settings', name: 'Pengaturan', type: 'special', kind: 'settings', target: 'ms-settings:' },
+    { id: 'sp-recycle', name: 'Recycle Bin', type: 'special', kind: 'trash', target: 'shell:RecycleBinFolder' },
+  ];
 
 const KIND_RULES = [
   [/chrome\.exe|google chrome/i, 'chrome'], [/msedge|microsoft edge/i, 'edge'], [/firefox/i, 'firefox'],
@@ -27,10 +37,12 @@ const KIND_RULES = [
 
 function desktopDirs() {
   const dirs = [app.getPath('desktop')];
-  const pub = path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Desktop');
-  if (fs.existsSync(pub)) dirs.push(pub);
-  const od = process.env.OneDrive && path.join(process.env.OneDrive, 'Desktop');
-  if (od && fs.existsSync(od) && !dirs.includes(od)) dirs.push(od);
+  if (IS_WIN) {
+    const pub = path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Desktop');
+    if (fs.existsSync(pub)) dirs.push(pub);
+    const od = process.env.OneDrive && path.join(process.env.OneDrive, 'Desktop');
+    if (od && fs.existsSync(od) && !dirs.includes(od)) dirs.push(od);
+  }
   return [...new Set(dirs)];
 }
 
@@ -58,15 +70,16 @@ function scanDesktop() {
         const attrs = fs.statSync(full);
         if (!attrs) continue;
       } catch { continue; }
-      const isDir = stat.isDirectory();
+      const isAppBundle = IS_MAC && stat.isDirectory() && n.toLowerCase().endsWith('.app');
+      const isDir = stat.isDirectory() && !isAppBundle;
       const ext = isDir ? '' : path.extname(n).toLowerCase();
       let target = '';
-      if (ext === '.lnk') {
+      if (IS_WIN && ext === '.lnk') {
         try { target = shell.readShortcutLink(full).target || ''; } catch { }
       } else if (ext === '.url') {
         try { const m = /URL=(.*)/i.exec(fs.readFileSync(full, 'utf8')); target = m ? m[1].trim() : ''; } catch { }
       }
-      const display = (ext === '.lnk' || ext === '.url') ? n.slice(0, -ext.length) : n;
+      const display = (ext === '.lnk' || ext === '.url' || isAppBundle) ? n.slice(0, -ext.length) : n;
       const key = display.toLowerCase() + '|' + (target || full).toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -86,14 +99,26 @@ function cacheDir() {
   return d;
 }
 
-function extractIcons(items) {
+async function extractIcons(items) {
+  const dir = cacheDir();
+  const need = items.filter((it) => {
+    const p = path.join(dir, it.id + '.png');
+    try { return !(fs.statSync(p).mtimeMs >= (it.mtime || 0)); } catch { return true; }
+  });
+  if (!need.length) return;
+
+  if (!IS_WIN) {
+    // macOS / Linux: ekstrak ikon native via Electron app.getFileIcon
+    for (const it of need) {
+      try {
+        const img = await app.getFileIcon(it.path, { size: 'normal' });
+        fs.writeFileSync(path.join(dir, it.id + '.png'), img.toPNG());
+      } catch { }
+    }
+    return;
+  }
+
   return new Promise((resolve) => {
-    const dir = cacheDir();
-    const need = items.filter((it) => {
-      const p = path.join(dir, it.id + '.png');
-      try { return !(fs.statSync(p).mtimeMs >= (it.mtime || 0)); } catch { return true; }
-    });
-    if (!need.length) return resolve();
     const inFile = path.join(dir, 'req.json');
     fs.writeFileSync(inFile, JSON.stringify(need.map((i) => ({ id: i.id, path: i.path }))));
     const script = path.join(__dirname, 'icons.ps1').replace('app.asar', 'app.asar.unpacked');
@@ -140,6 +165,12 @@ async function getDesktopItems(onIconsReady) {
 function launch(item) {
   if (!item) return;
   if (item.type === 'special') {
+    if (IS_MAC) {
+      if (item.target === 'finder') return spawn('open', ['-a', 'Finder'], { detached: true, stdio: 'ignore' }).unref();
+      if (item.target === 'trash') return shell.openPath(path.join(app.getPath('home'), '.Trash'));
+      if (item.target.startsWith('x-apple.')) return shell.openExternal(item.target);
+      return shell.openPath(item.target);
+    }
     if (item.target === 'explorer') return spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref();
     if (item.target.startsWith('shell:')) return spawn('explorer.exe', [item.target], { detached: true, stdio: 'ignore' }).unref();
     return shell.openExternal(item.target);
