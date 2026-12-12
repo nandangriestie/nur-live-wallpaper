@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('nur', {
   notify: (t, b) => ipcRenderer.invoke('notify', t, b),
   restoreIcons: () => ipcRenderer.invoke('icons:restore'),
   openExternal: (u) => ipcRenderer.invoke('open:external', u),
+  fetchQuranVerse: (key) => ipcRenderer.invoke('quran:fetch', key),
   quit: () => ipcRenderer.invoke('app:quit'),
   focusInput: (active) => ipcRenderer.invoke('input:focus', !!active),
   clearCache: () => { try { webFrame.clearCache(); } catch { } },

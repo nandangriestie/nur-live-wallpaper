@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Amiri Quran";
+  src: url("app://bundle/assets/fonts/AmiriQuran-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   width: 100%; height: 100%; overflow: hidden;
@@ -23,8 +31,9 @@ html, body {
 }
 
 .ar-call {
-  font-family: "Traditional Arabic", "Amiri", serif;
-  font-size: clamp(2.4rem, 4.5vw, 3.8rem); line-height: 1.4;
+  font-family: "Amiri Quran", "Traditional Arabic", serif;
+  font-size: clamp(2.2rem, 4.2vw, 3.5rem); font-weight: 400; line-height: 1.9;
+  direction: rtl; unicode-bidi: isolate;
   color: #ffd98e; text-shadow: 0 0 36px rgba(255, 210, 122, 0.4);
 }
 .title {
@@ -73,9 +82,9 @@ html, body {
 }
 .audio-pill button:hover { background: rgba(255, 255, 255, 0.24); }
 
-.doa { max-width: 38rem; margin-top: .5rem; }
-.doa .ar { font-family: "Traditional Arabic", "Amiri", serif; font-size: 1.55rem; color: rgba(255, 255, 255, 0.88); line-height: 1.7; }
-.doa .tr { font-size: .9rem; color: rgba(226, 234, 255, 0.56); font-style: italic; margin-top: .25rem; }
+.doa { max-width: 42rem; margin-top: .5rem; }
+.doa .ar { font-family: "Amiri Quran", "Traditional Arabic", serif; font-size: 1.65rem; font-weight: 400; direction: rtl; unicode-bidi: isolate; color: rgba(255, 255, 255, 0.94); line-height: 2.2; }
+.doa .tr { font-size: .9rem; color: rgba(226, 234, 255, 0.62); font-style: italic; margin-top: .25rem; }
 
 .emg-wrap { position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%); }
 .emg-btn {

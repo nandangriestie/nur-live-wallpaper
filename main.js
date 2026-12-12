@@ -419,6 +419,24 @@ function registerIpc() {
   });
   ipcMain.handle('icons:restore', () => { win32.restoreDesktopIcons(); return true; });
   ipcMain.handle('open:external', (_e, url) => { if (/^(https?:|ms-settings:)/.test(url)) shell.openExternal(url); return true; });
+  ipcMain.handle('quran:fetch', async (_e, key) => {
+    if (!/^\d{1,3}:\d{1,3}$/.test(String(key || ''))) return null;
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const r = await net.fetch(`https://api.quran.com/api/v4/verses/by_key/${key}?translations=33&fields=text_uthmani`, { signal: ctrl.signal });
+      if (!r.ok) return null;
+      const j = await r.json();
+      const v = j?.verse;
+      if (!v?.text_uthmani) return null;
+      const tr = (v.translations?.[0]?.text || '')
+        .replace(/<sup[^>]*>.*?<\/sup>/gi, '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return { key, ar: v.text_uthmani, tr };
+    } catch { return null; } finally { clearTimeout(tm); }
+  });
 }
 
 /* ------------------------------ protocol ------------------------------ */

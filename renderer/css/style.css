@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Amiri Quran";
+  src: url("app://bundle/assets/fonts/AmiriQuran-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* =====================================================================
    Nur Live Wallpaper — gaya visual (glassmorphism ala macOS Sonoma)
    ===================================================================== */
@@ -25,7 +33,7 @@
   --inset-top: 0px; --inset-bottom: 48px; --inset-left: 0px; --inset-right: 0px;
   --display: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
   --ui: "Segoe UI Variable Text", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  --arab: "Traditional Arabic", "Amiri", "Segoe UI", serif;
+  --arab: "Amiri Quran", "KFGQPC Uthmanic Script HAFS", "Traditional Arabic", serif;
 }
 
 html { font-size: clamp(11px, calc(0.42vw + 0.62vh + 1px), 15.5px); }
@@ -110,7 +118,7 @@ svg { display: block; }
 @keyframes blink { 50% { opacity: .35; } }
 .date { font-family: var(--display); font-size: 1.55rem; font-weight: 600; margin-top: .4rem; text-shadow: 0 2px 14px rgba(0,0,0,.35); }
 .hijri { display: inline-flex; align-items: center; gap: .55rem; margin-top: .45rem; font-size: 1.12rem; color: var(--accent-2); text-shadow: 0 2px 14px rgba(0,0,0,.4); font-weight: 500; }
-.hijri .ar { font-family: var(--arab); font-size: 1.45rem; color: rgba(255,226,170,.92); direction: rtl; }
+.hijri .ar { font-family: var(--arab); font-size: 1.35rem; font-weight: 400; color: rgba(255,226,170,.94); direction: rtl; unicode-bidi: isolate; line-height: 1.9; }
 .hijri svg { width: 1.1rem; height: 1.1rem; }
 .next-pill { margin-top: 1.5rem; border-radius: 999px; padding: .5rem .6rem .5rem .6rem; display: flex; align-items: center; gap: .9rem; min-width: 22rem; }
 .next-pill .np-ico { width: 2.5rem; height: 2.5rem; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, rgba(126,240,207,.25), rgba(157,178,255,.18)); border: 1px solid rgba(126,240,207,.3); color: var(--accent); }
@@ -125,10 +133,10 @@ svg { display: block; }
 .duha-pill { margin-top: .75rem; padding: .45rem 1rem; border-radius: 999px; background: linear-gradient(90deg, rgba(255,198,92,.32), rgba(255,140,90,.24)); border: 1px solid rgba(255,210,122,.4); color: #ffe4b0; font-weight: 600; font-size: .95rem; display: flex; align-items: center; gap: .5rem; animation: glowPulse 3s ease-in-out infinite; }
 .duha-pill svg { width: 1.1rem; height: 1.1rem; }
 @keyframes glowPulse { 50% { box-shadow: 0 0 28px rgba(255,198,92,.35); } }
-.ayah { margin-top: auto; margin-bottom: .4rem; max-width: 34rem; padding: .9rem 1.3rem; text-align: center; border-radius: 18px; transition: opacity 1s; }
-.ayah .ar { font-family: var(--arab); font-size: 1.6rem; line-height: 1.7; direction: rtl; color: rgba(255,255,255,.92); text-shadow: 0 2px 16px rgba(0,0,0,.5); }
-.ayah .tr { margin-top: .35rem; font-size: .92rem; color: rgba(255,255,255,.72); font-style: italic; text-shadow: 0 1px 8px rgba(0,0,0,.6); line-height: 1.45; }
-.ayah .src { margin-top: .3rem; font-size: .78rem; color: var(--accent-2); letter-spacing: .05em; }
+.ayah { margin-top: auto; margin-bottom: .4rem; max-width: 38rem; padding: .9rem 1.3rem; text-align: center; border-radius: 18px; transition: opacity .6s; cursor: pointer; }
+.ayah .ar { font-family: var(--arab); font-size: 1.65rem; font-weight: 400; line-height: 2.25; direction: rtl; unicode-bidi: isolate; font-feature-settings: "liga" 1, "calt" 1; color: rgba(255,255,255,.96); text-shadow: 0 2px 16px rgba(0,0,0,.6); }
+.ayah .tr { margin-top: .35rem; font-size: .9rem; color: rgba(255,255,255,.78); font-style: italic; text-shadow: 0 1px 8px rgba(0,0,0,.65); line-height: 1.48; }
+.ayah .src { margin-top: .3rem; font-size: .76rem; color: var(--accent-2); letter-spacing: .04em; }
 
 /* ------------------------------ Widgets ------------------------------ */
 #widgets { grid-area: widgets; display: flex; gap: 1rem; padding: 1rem 0 1.1rem; min-height: 0; z-index: 3; }

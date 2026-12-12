@@ -7,19 +7,14 @@ import { renderMacIcon } from './macIcons.js';
 import { adzanPlayer } from './adzan.js';
 import { ICONS } from './icons.js';
 import { openEventModal, openNoteModal, openSettingsModal } from './modals.js';
+import { VERIFIED_AYAHS } from './quran.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hhmm = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const AYAHS = [
-  { ar: 'إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَّوْقُوتًا', tr: 'Sesungguhnya shalat itu adalah fardhu yang ditentukan waktunya atas orang-orang yang beriman.', src: 'QS. An-Nisa’ : 103' },
-  { ar: 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ', tr: 'Ingatlah, hanya dengan mengingat Allah hati menjadi tenteram.', src: 'QS. Ar-Ra’d : 28' },
-  { ar: 'فَإِذَا فَرَغْتَ فَانصَبْ ۝ وَإِلَىٰ رَبِّكَ فَارْغَب', tr: 'Maka apabila engkau telah selesai dari sesuatu urusan, tetaplah bekerja keras, dan hanya kepada Tuhanmulah engkau berharap.', src: 'QS. Al-Insyirah : 7–8' },
-  { ar: 'وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ', tr: 'Dan barangsiapa bertawakal kepada Allah, niscaya Allah akan mencukupkan keperluannya.', src: 'QS. At-Talaq : 3' },
-  { ar: 'رَبِّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي', tr: 'Ya Tuhanku, lapangkanlah dadaku dan mudahkanlah untukku urusanku.', src: 'QS. Taha : 25–26' },
-];
+const AYAHS = VERIFIED_AYAHS;
 
 const PRAYER_META = [
   { key: 'imsak',   label: 'Imsak',   icon: 'moon',    minor: true },
@@ -189,13 +184,28 @@ function renderClock(force = false) {
   }
 }
 
-function renderAyah() {
-  const a = AYAHS[state.ayahIdx % AYAHS.length];
-  document.getElementById('ayah').innerHTML = `
-    <div class="ar">${a.ar}</div>
-    <div class="tr">“${a.tr}”</div>
-    <div class="src">${a.src}</div>
-  `;
+async function renderAyah() {
+  const idx = state.ayahIdx % AYAHS.length;
+  const a = AYAHS[idx];
+  const el = document.getElementById('ayah');
+  el.title = 'Klik untuk ganti ayat · Sumber: Quran.com & Kemenag RI';
+  const paint = (v) => {
+    el.innerHTML = `
+      <div class="ar" lang="ar">${esc(v.ar)}</div>
+      <div class="tr">“${esc(v.tr)}”</div>
+      <div class="src">${esc(v.src)} · Kemenag RI</div>
+    `;
+  };
+  paint(a);
+  if (a.key && !a._synced && window.nur?.fetchQuranVerse) {
+    a._synced = true;
+    const live = await window.nur.fetchQuranVerse(a.key);
+    if (live?.ar) {
+      a.ar = live.ar;
+      if (live.tr) a.tr = live.tr;
+      if ((state.ayahIdx % AYAHS.length) === idx) paint(a);
+    }
+  }
 }
 
 /* ======================== Card: Jadwal Shalat ======================== */
@@ -884,6 +894,7 @@ async function init() {
 
   await refreshPrayer();
   renderAyah();
+  document.getElementById('ayah').onclick = () => { state.ayahIdx++; renderAyah(); };
   renderCalendarCard();
   renderTodoCard();
   renderNotesCard();
