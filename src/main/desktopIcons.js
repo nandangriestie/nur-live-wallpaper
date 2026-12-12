@@ -22,17 +22,19 @@ const SPECIAL = IS_MAC
     { id: 'sp-recycle', name: 'Recycle Bin', type: 'special', kind: 'trash', target: 'shell:RecycleBinFolder' },
   ];
 
+// Hanya aplikasi yang memiliki vektor SVG kustom di macIcons.js.
+// Aplikasi lain dibiarkan kind=null agar diekstrak ikon asli Windows-nya (tidak jadi kotak polos).
 const KIND_RULES = [
-  [/chrome\.exe|google chrome/i, 'chrome'], [/msedge|microsoft edge/i, 'edge'], [/firefox/i, 'firefox'],
-  [/brave/i, 'brave'], [/opera/i, 'opera'], [/\bcode\.exe|visual studio code|vs ?code/i, 'vscode'],
-  [/cursor/i, 'cursor'], [/antigravity/i, 'antigravity'],
-  [/spotify/i, 'spotify'], [/whatsapp/i, 'whatsapp'], [/telegram/i, 'telegram'], [/discord/i, 'discord'],
-  [/zoom/i, 'zoom'], [/winword|\bword\b/i, 'word'], [/excel/i, 'excel'], [/powerpnt|powerpoint/i, 'powerpoint'],
-  [/outlook/i, 'outlook'], [/teams/i, 'teams'], [/photoshop/i, 'photoshop'], [/illustrator/i, 'illustrator'],
-  [/premiere/i, 'premiere'], [/after effects/i, 'aftereffects'], [/figma/i, 'figma'], [/notion/i, 'notion'],
-  [/slack/i, 'slack'], [/steam/i, 'steam'], [/obs/i, 'obs'], [/vlc/i, 'vlc'], [/capcut/i, 'capcut'],
-  [/notepad/i, 'notes'], [/\bwt\.exe|terminal|powershell|cmd\.exe/i, 'terminal'], [/calc/i, 'calculator'],
-  [/control panel/i, 'settings'], [/postman/i, 'postman'], [/canva/i, 'canva'], [/github/i, 'github'],
+  [/chrome\.exe|google chrome/i, 'chrome'],
+  [/msedge|microsoft edge/i, 'edge'],
+  [/\bcode\.exe|visual studio code|vs ?code/i, 'vscode'],
+  [/spotify/i, 'spotify'],
+  [/whatsapp/i, 'whatsapp'],
+  [/telegram/i, 'telegram'],
+  [/discord/i, 'discord'],
+  [/notepad/i, 'notes'],
+  [/\bwt\.exe|terminal|powershell|cmd\.exe/i, 'terminal'],
+  [/control panel/i, 'settings'],
 ];
 
 function desktopDirs() {

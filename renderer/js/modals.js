@@ -7,22 +7,30 @@ import { getRamadhanStatus, GREG_MONTHS_ID, DAYS_ID } from './hijri.js';
 
 const root = () => document.getElementById('modal-root');
 let modalCleanup = null;
+let escHandler = null;
+let closeTimer = null;
 
 export function closeModal() {
-  if (modalCleanup) { modalCleanup(); modalCleanup = null; }
+  if (escHandler) { window.removeEventListener('keydown', escHandler); escHandler = null; }
+  if (modalCleanup) { try { modalCleanup(); } catch { } modalCleanup = null; }
   const el = root().firstElementChild;
   if (!el) return;
   window.nur.focusInput(false);
   el.classList.add('out');
-  setTimeout(() => { root().innerHTML = ''; }, 200);
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => { root().innerHTML = ''; closeTimer = null; }, 200);
 }
 
 function openBackdrop(html, onMount) {
+  clearTimeout(closeTimer);
+  closeTimer = null;
+  if (escHandler) { window.removeEventListener('keydown', escHandler); escHandler = null; }
+  if (modalCleanup) { try { modalCleanup(); } catch { } modalCleanup = null; }
   root().innerHTML = `<div class="modal-back">${html}</div>`;
   const back = root().firstElementChild;
   back.addEventListener('mousedown', (e) => { if (e.target === back) closeModal(); });
-  const esc = (e) => { if (e.key === 'Escape') { closeModal(); window.removeEventListener('keydown', esc); } };
-  window.addEventListener('keydown', esc);
+  escHandler = (e) => { if (e.key === 'Escape') closeModal(); };
+  window.addEventListener('keydown', escHandler);
   onMount(back);
   const firstInput = back.querySelector('input[autofocus], textarea[autofocus], input.inp');
   if (firstInput) {
@@ -216,13 +224,36 @@ const PRAYERS = [['subuh', 'Subuh'], ['dzuhur', 'Dzuhur'], ['ashar', 'Ashar'], [
 export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }) {
   let tab = 'prayer';
   let cur = JSON.parse(JSON.stringify(settings));
+  let monitorCount = 1;
+  let unameTimer = null;
+  let dimTimer = null;
 
-  const patch = async (p) => {
-    const bodyEl = document.getElementById('set-body');
-    const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
-    cur = await onPatch(p);
-    renderMain();
-    if (bodyEl) bodyEl.scrollTop = prevScroll;
+  const mergeLocal = (base, over) => {
+    if (Array.isArray(base)) return Array.isArray(over) ? over : base;
+    if (base && typeof base === 'object' && over && typeof over === 'object') {
+      const out = { ...base };
+      for (const k of Object.keys(over)) out[k] = k in base ? mergeLocal(base[k], over[k]) : over[k];
+      return out;
+    }
+    return over === undefined ? base : over;
+  };
+
+  let patchQueue = Promise.resolve();
+  const patch = (p, { rerender = false } = {}) => {
+    // Update state lokal segera (optimistic) agar klik beruntun selalu akurat
+    cur = mergeLocal(cur, p);
+    patchQueue = patchQueue.then(async () => {
+      const bodyEl = document.getElementById('set-body');
+      const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+      const latest = await onPatch(p);
+      cur = mergeLocal(cur, latest);
+      if (rerender && document.getElementById('set-body')) {
+        renderMain();
+        const afterEl = document.getElementById('set-body');
+        if (afterEl) afterEl.scrollTop = prevScroll;
+      }
+    }).catch((err) => console.error('[settings] patch error:', err));
+    return patchQueue;
   };
 
   openBackdrop(`
@@ -248,8 +279,28 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
   `, (el) => {
     el.querySelectorAll('[data-close]').forEach((b) => b.onclick = closeModal);
     el.querySelector('#set-quit').onclick = () => { closeModal(); window.nur.quit(); };
+    modalCleanup = () => {
+      if (unameTimer) {
+        clearTimeout(unameTimer);
+        unameTimer = null;
+        const inp = el.querySelector('#s-uname');
+        if (inp) onPatch({ userName: inp.value.trim() });
+      }
+      if (dimTimer) { clearTimeout(dimTimer); dimTimer = null; }
+    };
+    window.nur.displayCount?.().then((n) => {
+      monitorCount = n || 1;
+      const info = el.querySelector('#s-mon-info');
+      if (info) info.textContent = `Terdeteksi ${monitorCount} monitor · pilih apakah wallpaper diterapkan ke monitor utama saja atau semua monitor`;
+    }).catch(() => { });
     el.querySelectorAll('.set-side [data-tab]').forEach((b) => {
       b.onclick = () => {
+        if (unameTimer) {
+          clearTimeout(unameTimer);
+          unameTimer = null;
+          const inp = el.querySelector('#s-uname');
+          if (inp) patch({ userName: inp.value.trim() });
+        }
         tab = b.dataset.tab;
         el.querySelectorAll('.set-side [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
         renderMain();
@@ -303,9 +354,9 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         const renderCities = (q = '') => {
           const list = CITIES.filter((c) => (c.name + ' ' + c.region).toLowerCase().includes(q.toLowerCase())).slice(0, 18);
           const wrap = body.querySelector('#s-cities');
-          wrap.innerHTML = list.map((c) => `<button data-name="${escHtml(c.name)}" data-lat="${c.lat}" data-lng="${c.lng}" class="${loc.name === c.name ? 'on' : ''}">${escHtml(c.name)}</button>`).join('');
+          wrap.innerHTML = list.map((c) => `<button data-name="${escHtml(c.name)}" data-lat="${c.lat}" data-lng="${c.lng}" class="${cur.location.name === c.name ? 'on' : ''}">${escHtml(c.name)}</button>`).join('');
           wrap.querySelectorAll('button').forEach((b) => {
-            b.onclick = () => patch({ location: { mode: 'manual', name: b.dataset.name, lat: Number(b.dataset.lat), lng: Number(b.dataset.lng) } });
+            b.onclick = () => patch({ location: { mode: 'manual', name: b.dataset.name, lat: Number(b.dataset.lat), lng: Number(b.dataset.lng) } }, { rerender: true });
           });
         };
         renderCities();
@@ -319,12 +370,26 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         body.querySelector('#s-coord-save').onclick = () => {
           const lat = parseFloat(body.querySelector('#s-lat').value);
           const lng = parseFloat(body.querySelector('#s-lng').value);
-          if (isFinite(lat) && isFinite(lng)) patch({ location: { mode: 'manual', name: `${lat.toFixed(2)}, ${lng.toFixed(2)}`, lat, lng } });
+          if (isFinite(lat) && isFinite(lng)) patch({ location: { mode: 'manual', name: `${lat.toFixed(2)}, ${lng.toFixed(2)}`, lat, lng } }, { rerender: true });
         };
         body.querySelectorAll('#s-hijri button').forEach((b) => {
-          b.onclick = () => patch({ hijriOffset: Number(b.dataset.v) });
+          b.onclick = () => {
+            const v = Number(b.dataset.v);
+            body.querySelectorAll('#s-hijri button').forEach((x) => x.classList.toggle('on', x === b));
+            patch({ hijriOffset: v });
+          };
         });
-        body.querySelector('#s-uname').onchange = (e) => patch({ userName: e.target.value.trim() });
+        const unameInp = body.querySelector('#s-uname');
+        unameInp.oninput = (e) => {
+          const val = e.target.value.trim();
+          clearTimeout(unameTimer);
+          unameTimer = setTimeout(() => { unameTimer = null; patch({ userName: val }); }, 220);
+        };
+        unameInp.onchange = (e) => {
+          clearTimeout(unameTimer);
+          unameTimer = null;
+          patch({ userName: e.target.value.trim() });
+        };
       }
 
       else if (tab === 'adzan') {
@@ -339,7 +404,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
               <button class="switch ${a.enabled ? 'on' : ''}" id="s-az-en"></button>
             </div>
             <div class="gi">
-              <div class="gl"><b>Volume Adzan (${Math.round((a.volume || 0.85) * 100)}%)</b></div>
+              <div class="gl"><b id="s-az-vol-lbl">Volume Adzan (${Math.round((a.volume ?? 0.85) * 100)}%)</b></div>
               <input type="range" id="s-az-vol" min="0.1" max="1" step="0.05" value="${a.volume ?? 0.85}" />
             </div>
             <div class="gi">
@@ -378,7 +443,16 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
             </div>
           </div>
         `;
-        body.querySelector('#s-az-en').onclick = () => patch({ adzan: { enabled: !a.enabled } });
+        body.querySelector('#s-az-en').onclick = (e) => {
+          const next = !cur.adzan.enabled;
+          e.currentTarget.classList.toggle('on', next);
+          patch({ adzan: { enabled: next } });
+        };
+        body.querySelector('#s-az-vol').oninput = (e) => {
+          const v = Number(e.target.value);
+          const lbl = body.querySelector('#s-az-vol-lbl');
+          if (lbl) lbl.textContent = `Volume Adzan (${Math.round(v * 100)}%)`;
+        };
         body.querySelector('#s-az-vol').onchange = (e) => patch({ adzan: { volume: Number(e.target.value) } });
         body.querySelector('#s-az-pick').onclick = async () => { cur = await window.nur.pickAudio('normal'); renderMain(); };
         body.querySelector('#s-az-clr')?.addEventListener('click', async () => { cur = await window.nur.clearAudio('normal'); renderMain(); });
@@ -386,7 +460,11 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         body.querySelector('#s-azs-pick').onclick = async () => { cur = await window.nur.pickAudio('subuh'); renderMain(); };
         body.querySelector('#s-azs-clr')?.addEventListener('click', async () => { cur = await window.nur.clearAudio('subuh'); renderMain(); });
         body.querySelector('#s-az-pre').onchange = (e) => patch({ adzan: { preReminder: Number(e.target.value) } });
-        body.querySelector('#s-duha-en').onclick = () => patch({ duha: { enabled: !d.enabled } });
+        body.querySelector('#s-duha-en').onclick = (e) => {
+          const next = !cur.duha.enabled;
+          e.currentTarget.classList.toggle('on', next);
+          patch({ duha: { enabled: next } });
+        };
         body.querySelector('#s-duha-after').onchange = (e) => patch({ duha: { afterStart: Number(e.target.value) } });
       }
 
@@ -430,12 +508,20 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
             </div>
           </div>
         `;
-        body.querySelector('#s-ram-en').onclick = () => patch({ ramadhan: { enabled: !r.enabled } });
+        body.querySelector('#s-ram-en').onclick = (e) => {
+          const next = !(cur.ramadhan?.enabled);
+          e.currentTarget.classList.toggle('on', next);
+          patch({ ramadhan: { enabled: next } });
+        };
         body.querySelector('#s-ram-sahur').onchange = (e) => patch({ ramadhan: { sahurBeforeImsak: Number(e.target.value) } });
         body.querySelector('#s-ram-til').onchange = (e) => patch({ ramadhan: { tilawahTime: e.target.value || '06:30' } });
         body.querySelector('#s-ram-iftar').onchange = (e) => patch({ ramadhan: { iftarBeforeMaghrib: Number(e.target.value) } });
         body.querySelector('#s-ram-tar').onchange = (e) => patch({ ramadhan: { tarawihAfterIsya: Number(e.target.value) } });
-        body.querySelector('#s-ram-l10').onclick = () => patch({ ramadhan: { lastTenRemind: !(r.lastTenRemind !== false) } });
+        body.querySelector('#s-ram-l10').onclick = (e) => {
+          const next = !(cur.ramadhan?.lastTenRemind !== false);
+          e.currentTarget.classList.toggle('on', next);
+          patch({ ramadhan: { lastTenRemind: next } });
+        };
       }
 
       else if (tab === 'lock') {
@@ -443,7 +529,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         const l = cur.lock;
         body.innerHTML = `
           <div class="note-box">
-            Saat adzan berkumandang, komputer akan terkunci penuh dengan tampilan tenang selama <b>${l.duration} menit</b> agar Anda dapat menunaikan shalat dengan khusyuk, lalu kembali normal secara otomatis.
+            Saat adzan berkumandang, komputer akan terkunci penuh dengan tampilan tenang selama <b id="s-lk-dur-txt">${l.duration} menit</b> agar Anda dapat menunaikan shalat dengan khusyuk, lalu kembali normal secara otomatis.
           </div>
           <div class="group">
             <div class="gi">
@@ -476,13 +562,32 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
             </div>
           </div>
         `;
-        body.querySelector('#s-lk-en').onclick = () => patch({ lock: { enabled: !l.enabled } });
-        body.querySelector('#s-lk-dur').onchange = (e) => patch({ lock: { duration: Math.max(1, Math.min(45, Number(e.target.value) || 15)) } });
+        body.querySelector('#s-lk-en').onclick = (e) => {
+          const next = !cur.lock.enabled;
+          e.currentTarget.classList.toggle('on', next);
+          patch({ lock: { enabled: next } });
+        };
+        body.querySelector('#s-lk-dur').onchange = (e) => {
+          const val = Math.max(1, Math.min(45, Number(e.target.value) || 15));
+          e.target.value = val;
+          const txt = body.querySelector('#s-lk-dur-txt');
+          if (txt) txt.textContent = `${val} menit`;
+          patch({ lock: { duration: val } });
+        };
         body.querySelector('#s-lk-warn').onchange = (e) => patch({ lock: { warnBefore: Number(e.target.value) } });
         body.querySelectorAll('#s-lk-pr button').forEach((b) => {
-          b.onclick = () => patch({ lock: { perPrayer: { [b.dataset.p]: !l.perPrayer[b.dataset.p] } } });
+          b.onclick = () => {
+            const p = b.dataset.p;
+            const next = !cur.lock.perPrayer[p];
+            b.classList.toggle('on', next);
+            patch({ lock: { perPrayer: { [p]: next } } });
+          };
         });
-        body.querySelector('#s-lk-emg').onclick = () => patch({ lock: { emergency: !l.emergency } });
+        body.querySelector('#s-lk-emg').onclick = (e) => {
+          const next = !cur.lock.emergency;
+          e.currentTarget.classList.toggle('on', next);
+          patch({ lock: { emergency: next } });
+        };
         body.querySelector('#s-lk-test').onclick = () => { closeModal(); onTestLock(); };
       }
 
@@ -530,7 +635,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
               </div>
             ` : ''}
             <div class="gi">
-              <div class="gl"><b>Kegelapan Latar (${Math.round((bg.dim ?? 0.32) * 100)}%)</b><small>Atur kontras agar jam & widget tetap nyaman dibaca</small></div>
+              <div class="gl"><b id="s-bg-dim-lbl">Kegelapan Latar (${Math.round((bg.dim ?? 0.32) * 100)}%)</b><small>Atur kontras agar jam & widget tetap nyaman dibaca</small></div>
               <input type="range" id="s-bg-dim" min="0" max="0.7" step="0.05" value="${bg.dim ?? 0.32}" />
             </div>
             <div class="gi">
@@ -540,6 +645,14 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
           </div>
 
           <div class="group">
+            <div class="gi">
+              <div class="gl"><b>Tampilan Multi-Monitor</b><small id="s-mon-info">Terdeteksi ${monitorCount} monitor · pilih apakah wallpaper diterapkan ke monitor utama saja atau semua monitor</small></div>
+              <div class="chips" id="s-mon">
+                <button data-v="primary" class="${(cur.monitorMode || 'primary') === 'primary' ? 'on' : ''}">Utama Saja</button>
+                <button data-v="all-clean" class="${cur.monitorMode === 'all-clean' ? 'on' : ''}">Semua (Bersih)</button>
+                <button data-v="all-full" class="${cur.monitorMode === 'all-full' ? 'on' : ''}">Semua (Lengkap)</button>
+              </div>
+            </div>
             <div class="gi">
               <div class="gl"><b>Tanamkan sebagai Live Wallpaper Desktop</b><small>Menempel di belakang semua jendela dan menggantikan ikon desktop Windows</small></div>
               <button class="switch ${cur.embed ? 'on' : ''}" id="s-embed"></button>
@@ -568,17 +681,57 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
           </div>
         `;
         body.querySelectorAll('#s-bg-grid [data-bg]').forEach((b) => {
-          b.onclick = () => patch({ background: { mode: b.dataset.bg } });
+          b.onclick = () => {
+            const nextMode = b.dataset.bg;
+            const prevMode = cur.background?.mode;
+            body.querySelectorAll('#s-bg-grid [data-bg]').forEach((x) => x.classList.toggle('on', x === b));
+            patch({ background: { mode: nextMode } }, { rerender: nextMode === 'rotate' || prevMode === 'rotate' });
+          };
         });
         body.querySelector('#s-bg-pick').onclick = async () => { cur = await window.nur.pickBackground(); renderMain(); };
         body.querySelector('#s-bg-clr')?.addEventListener('click', async () => { cur = await window.nur.clearBackground(); renderMain(); });
         body.querySelector('#s-bg-rot')?.addEventListener('change', (e) => patch({ background: { rotateMinutes: Number(e.target.value) } }));
-        body.querySelector('#s-bg-dim').oninput = (e) => patch({ background: { dim: Number(e.target.value) } });
-        body.querySelector('#s-bg-part').onclick = () => patch({ background: { particles: !(bg.particles !== false) } });
-        body.querySelector('#s-embed').onclick = () => patch({ embed: !cur.embed });
-        body.querySelector('#s-auto').onclick = () => patch({ autostart: !cur.autostart });
-        body.querySelectorAll('#s-qual button').forEach((b) => b.onclick = () => patch({ quality: b.dataset.v }));
-        body.querySelectorAll('#s-fps button').forEach((b) => b.onclick = () => patch({ fps: Number(b.dataset.v) }));
+        body.querySelector('#s-bg-dim').oninput = (e) => {
+          const v = Number(e.target.value);
+          const lbl = body.querySelector('#s-bg-dim-lbl');
+          if (lbl) lbl.textContent = `Kegelapan Latar (${Math.round(v * 100)}%)`;
+          clearTimeout(dimTimer);
+          dimTimer = setTimeout(() => { dimTimer = null; patch({ background: { dim: v } }); }, 60);
+        };
+        body.querySelector('#s-bg-part').onclick = (e) => {
+          const next = !(cur.background?.particles !== false);
+          e.currentTarget.classList.toggle('on', next);
+          patch({ background: { particles: next } });
+        };
+        body.querySelectorAll('#s-mon button').forEach((b) => {
+          b.onclick = () => {
+            const v = b.dataset.v;
+            body.querySelectorAll('#s-mon button').forEach((x) => x.classList.toggle('on', x === b));
+            patch({ monitorMode: v });
+          };
+        });
+        body.querySelector('#s-embed').onclick = (e) => {
+          const next = !cur.embed;
+          e.currentTarget.classList.toggle('on', next);
+          patch({ embed: next });
+        };
+        body.querySelector('#s-auto').onclick = (e) => {
+          const next = !cur.autostart;
+          e.currentTarget.classList.toggle('on', next);
+          patch({ autostart: next });
+        };
+        body.querySelectorAll('#s-qual button').forEach((b) => {
+          b.onclick = () => {
+            body.querySelectorAll('#s-qual button').forEach((x) => x.classList.toggle('on', x === b));
+            patch({ quality: b.dataset.v });
+          };
+        });
+        body.querySelectorAll('#s-fps button').forEach((b) => {
+          b.onclick = () => {
+            body.querySelectorAll('#s-fps button').forEach((x) => x.classList.toggle('on', x === b));
+            patch({ fps: Number(b.dataset.v) });
+          };
+        });
         body.querySelector('#s-restore').onclick = () => window.nur.restoreIcons();
       }
     }

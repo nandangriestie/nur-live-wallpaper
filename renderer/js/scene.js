@@ -162,9 +162,10 @@ export class WallpaperScene {
   _init() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas, antialias: false, alpha: false, depth: false, stencil: false,
-      preserveDrawingBuffer: false, powerPreference: 'low-power',
+      preserveDrawingBuffer: false, powerPreference: 'default',
     });
-    this.renderer.setPixelRatio(this.quality === 'high' ? 0.8 : 0.6);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    this.renderer.setPixelRatio(this.quality === 'high' ? dpr : 0.75);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
     this.scene = new THREE.Scene();
@@ -187,6 +188,7 @@ export class WallpaperScene {
     );
     sky.frustumCulled = false;
     sky.renderOrder = -10;
+    this.sky = sky;
     this.scene.add(sky);
 
     // 1b. Lapisan foto masjid / background custom dengan crossfade & paralaks 3D
@@ -392,14 +394,22 @@ export class WallpaperScene {
     if (fps) this.fps = fps;
     if (quality && quality !== this.quality) {
       this.quality = quality;
-      this.renderer.setPixelRatio(quality === 'high' ? 0.8 : 0.6);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      this.renderer.setPixelRatio(quality === 'high' ? dpr : 0.75);
       this.starMat.uniforms.uRatio.value = this.renderer.getPixelRatio();
+      this.renderOnce();
     }
   }
 
   setPaused(p) {
     this.paused = !!p;
     document.body.classList.toggle('paused', this.paused);
+  }
+
+  renderOnce() {
+    if (!this.renderer || !this.scene || !this.camera) return;
+    if (this.sky) this.sky.visible = this.photoUniforms.uAlpha.value < 0.999;
+    this.renderer.render(this.scene, this.camera);
   }
 
   setBackground({ url = '', dim = 0.32, particles = true } = {}) {
@@ -415,10 +425,16 @@ export class WallpaperScene {
     if (!photoMode) {
       this._photoUrl = '';
       this.photoTargetAlpha = 0;
+      if (this.sky) this.sky.visible = true;
+      if (this.paused) {
+        this.photoUniforms.uAlpha.value = 0;
+        this.renderOnce();
+      }
       return;
     }
     if (url === this._photoUrl) {
       this.photoTargetAlpha = 1;
+      this.renderOnce();
       return;
     }
     this._photoUrl = url;
@@ -439,8 +455,15 @@ export class WallpaperScene {
       this.photoMix = oldB === this._dummyTex ? 1 : 0;
       this.photoUniforms.uMix.value = this.photoMix;
       this.photoTargetAlpha = 1;
+      if (this.paused) {
+        this.photoMix = 1;
+        this.photoUniforms.uMix.value = 1;
+        this.photoUniforms.uAlpha.value = 1;
+        this.renderOnce();
+      }
     }, undefined, () => {
       this.photoTargetAlpha = 0;
+      if (this.sky) this.sky.visible = true;
     });
   }
 
@@ -450,6 +473,7 @@ export class WallpaperScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
     this.photoUniforms.uScreen.value.set(w, h);
+    this.renderOnce();
   }
 
   _loop(now) {
@@ -475,18 +499,12 @@ export class WallpaperScene {
 
     this.mouse.lerp(this.targetMouse, Math.min(1, dt * 3));
 
-    this.skyUniforms.uTime.value = t;
-    this.skyUniforms.uTop.value.copy(this.cur.top);
-    this.skyUniforms.uMid.value.copy(this.cur.mid);
-    this.skyUniforms.uBot.value.copy(this.cur.bot);
-    this.skyUniforms.uA1.value.copy(this.cur.a1);
-    this.skyUniforms.uA2.value.copy(this.cur.a2);
-    this.skyUniforms.uMouse.value.copy(this.mouse);
-
     // Transisi halus crossfade & alpha foto background
     const curAlpha = this.photoUniforms.uAlpha.value;
     if (Math.abs(curAlpha - this.photoTargetAlpha) > 0.001) {
       this.photoUniforms.uAlpha.value = curAlpha + (this.photoTargetAlpha - curAlpha) * Math.min(1, dt * 2.4);
+    } else if (curAlpha !== this.photoTargetAlpha) {
+      this.photoUniforms.uAlpha.value = this.photoTargetAlpha;
     }
     if (this.photoMix < 1) {
       this.photoMix = Math.min(1, this.photoMix + dt * 1.1);
@@ -495,37 +513,60 @@ export class WallpaperScene {
     this.photoUniforms.uMouse.value.copy(this.mouse);
     this.photoUniforms.uTime.value = t;
 
-    this.starMat.uniforms.uTime.value = t;
-    this.starMat.uniforms.uOpacity.value = this.photoTargetAlpha > 0.5 ? 0.45 : this.cur.star;
-    this.stars.rotation.z = t * 0.004;
-
-    this.mandalaOuter.rotation.z = t * 0.035;
-    this.mandalaInner.rotation.z = -t * 0.05;
-    this.mandala.position.x = -0.6 + this.mouse.x * 0.35;
-    this.mandala.position.y = 0.6 + this.mouse.y * 0.25 + Math.sin(t * 0.4) * 0.15;
-
-    this.moonMat.opacity = this.cur.moon * 0.92;
-    this.moonGroup.position.y = 3.6 + Math.sin(t * 0.35) * 0.18 + this.mouse.y * 0.2;
-    this.moonGroup.position.x = -4.8 + this.mouse.x * 0.22;
-
-    // Gerak partikel nur
-    const pos = this.motes.geometry.attributes.position.array;
-    for (let i = 0; i < pos.length; i += 3) {
-      pos[i] += this.moteVel[i] + Math.sin(t * 0.5 + i) * 0.002;
-      pos[i + 1] += this.moteVel[i + 1];
-      pos[i + 2] += this.moteVel[i + 2];
-      if (pos[i + 1] > 8) { pos[i + 1] = -8; pos[i] = (Math.random() - 0.5) * 24; }
+    // Matikan shader aurora penuh ketika foto background sudah opaque 100% (hemat GPU signifikan)
+    const skyNeeded = this.photoUniforms.uAlpha.value < 0.999;
+    if (this.sky) this.sky.visible = skyNeeded;
+    if (skyNeeded) {
+      this.skyUniforms.uTime.value = t;
+      this.skyUniforms.uTop.value.copy(this.cur.top);
+      this.skyUniforms.uMid.value.copy(this.cur.mid);
+      this.skyUniforms.uBot.value.copy(this.cur.bot);
+      this.skyUniforms.uA1.value.copy(this.cur.a1);
+      this.skyUniforms.uA2.value.copy(this.cur.a2);
+      this.skyUniforms.uMouse.value.copy(this.mouse);
     }
-    this.motes.geometry.attributes.position.needsUpdate = true;
 
-    // Gelombang ribbon bawah
-    const rp = this.ribbon.geometry.attributes.position.array;
-    for (let i = 0; i < rp.length; i += 3) {
-      const bx = this.ribBase[i], by = this.ribBase[i + 1];
-      rp[i + 2] = Math.sin(bx * 0.32 + t * 0.6) * 0.55 + Math.cos(by * 0.45 + t * 0.45) * 0.4;
+    if (this.stars.visible) {
+      this.starMat.uniforms.uTime.value = t;
+      this.starMat.uniforms.uOpacity.value = this.photoTargetAlpha > 0.5 ? 0.45 : this.cur.star;
+      this.stars.rotation.z = t * 0.004;
     }
-    this.ribbon.geometry.attributes.position.needsUpdate = true;
-    this.ribMat.color.copy(this.cur.a1);
+
+    if (this.mandala.visible) {
+      this.mandalaOuter.rotation.z = t * 0.035;
+      this.mandalaInner.rotation.z = -t * 0.05;
+      this.mandala.position.x = -0.6 + this.mouse.x * 0.35;
+      this.mandala.position.y = 0.6 + this.mouse.y * 0.25 + Math.sin(t * 0.4) * 0.15;
+    }
+
+    if (this.moonGroup.visible) {
+      this.moonMat.opacity = this.cur.moon * 0.92;
+      this.moonGroup.position.y = 3.6 + Math.sin(t * 0.35) * 0.18 + this.mouse.y * 0.2;
+      this.moonGroup.position.x = -4.8 + this.mouse.x * 0.22;
+    }
+
+    // Gerak partikel nur (hanya hitung & upload ke GPU bila aktif)
+    if (this.motes.visible) {
+      const pos = this.motes.geometry.attributes.position.array;
+      for (let i = 0; i < pos.length; i += 3) {
+        pos[i] += this.moteVel[i] + Math.sin(t * 0.5 + i) * 0.002;
+        pos[i + 1] += this.moteVel[i + 1];
+        pos[i + 2] += this.moteVel[i + 2];
+        if (pos[i + 1] > 8) { pos[i + 1] = -8; pos[i] = (Math.random() - 0.5) * 24; }
+      }
+      this.motes.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Gelombang ribbon bawah (hanya hitung & upload ke GPU bila aktif)
+    if (this.ribbon.visible) {
+      const rp = this.ribbon.geometry.attributes.position.array;
+      for (let i = 0; i < rp.length; i += 3) {
+        const bx = this.ribBase[i], by = this.ribBase[i + 1];
+        rp[i + 2] = Math.sin(bx * 0.32 + t * 0.6) * 0.55 + Math.cos(by * 0.45 + t * 0.45) * 0.4;
+      }
+      this.ribbon.geometry.attributes.position.needsUpdate = true;
+      this.ribMat.color.copy(this.cur.a1);
+    }
 
     // Kamera paralaks halus
     this.camera.position.x = this.mouse.x * 0.45;

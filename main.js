@@ -23,19 +23,13 @@ app.setAppUserModelId(AUMID);
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=80 --optimize-for-size');
-app.commandLine.appendSwitch('disable-http-cache');
-app.commandLine.appendSwitch('gpu-program-cache-size-kb', '256');
-app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
-app.commandLine.appendSwitch('force-gpu-mem-available-mb', '128');
-app.commandLine.appendSwitch('renderer-process-limit', '1');
 app.commandLine.appendSwitch('disable-features', 'Spellcheck,AutofillServerCommunication,MediaRouter,BackForwardCache');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
 
-let store, tray, wallWin = null, embedded = false, quitting = false;
+let store, tray, wallWins = [], embedded = false, quitting = false;
 let lockState = null; // { prayer, start, end, windows: [], test }
 let adzanActive = false;
 const fired = new Set();
@@ -47,14 +41,24 @@ const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const S = () => store.get('settings');
 const trayImage = () => nativeImage.createFromBuffer(crescentIcon(64));
+const primaryWall = () => wallWins.find((w) => w.isPrimary && !w.win.isDestroyed())?.win || wallWins.find((w) => !w.win.isDestroyed())?.win || null;
 
 function prayerTimes(date = new Date()) {
   const { lat, lng } = S().location;
   return computePrayerTimes(date, lat, lng, S().method);
 }
 
-function send(channel, payload) {
-  if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send(channel, payload);
+function send(channel, payload, { exceptWebContentsId = null } = {}) {
+  for (const item of wallWins) {
+    if (!item.win.isDestroyed() && item.win.webContents.id !== exceptWebContentsId) {
+      item.win.webContents.send(channel, payload);
+    }
+  }
+}
+
+function sendPrimary(channel, payload) {
+  const w = primaryWall();
+  if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
 }
 
 function sendLock(channel, payload) {
@@ -71,7 +75,7 @@ function notify(title, body, { urgent = false, silent = true } = {}) {
       n.show();
     }
   } catch (e) { console.warn('notif', e); }
-  send('toast', { title, body, urgent, at: Date.now() });
+  sendPrimary('toast', { title, body, urgent, at: Date.now() });
 }
 
 /* ---- Pintasan Start Menu agar notifikasi Windows (toast) muncul saat mode dev ---- */
@@ -129,49 +133,91 @@ function broadcastSettings() {
 }
 
 /* ------------------------------ wallpaper window ------------------------------ */
-function createWallpaper() {
-  const disp = screen.getPrimaryDisplay();
-  const b = disp.bounds, wa = disp.workArea;
-  const winOpts = {
-    x: b.x, y: b.y, width: b.width, height: b.height,
-    frame: false, show: false, skipTaskbar: true, resizable: false, movable: false,
-    minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false,
-    backgroundColor: '#060914', title: 'Nur Live Wallpaper', icon: trayImage(),
-    webPreferences: {
-      preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true,
-      backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', spellcheck: false,
-    },
-  };
-  if (win32.isMac && S().embed) {
-    winOpts.type = 'desktop';
-    winOpts.enableLargerThanScreen = true;
-  }
-  wallWin = new BrowserWindow(winOpts);
-  const insets = { top: wa.y - b.y, left: wa.x - b.x, right: b.x + b.width - (wa.x + wa.width), bottom: b.y + b.height - (wa.y + wa.height) };
-  wallWin.loadURL(`app://bundle/renderer/index.html?insets=${encodeURIComponent(JSON.stringify(insets))}`);
-  wallWin.once('ready-to-show', () => {
-    wallWin.showInactive();
-    embedded = false;
-    if (S().embed && win32.available) {
-      try { embedded = win32.embedWindow(wallWin, { hideIcons: true }); } catch (e) { console.warn('embed gagal', e); }
-    }
-    if (!embedded) { wallWin.setSkipTaskbar(false); }
-    send('embed-state', { embedded, win32: win32.available });
-    if (DEV) wallWin.webContents.openDevTools({ mode: 'detach' });
-  });
-  wallWin.on('closed', () => {
-    wallWin = null;
-    if (!quitting) setTimeout(() => { if (!wallWin && !quitting) createWallpaper(); }, 1500);
-  });
-  wallWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
-  wallWin.webContents.on('console-message', (_e, level, msg, line, src) => {
-    if (level >= 2) console.error(`[renderer:${level}] ${msg} (${src}:${line})`);
-  });
-  wallWin.webContents.on('render-process-gone', () => { if (!quitting && wallWin) wallWin.reload(); });
+function getTargetDisplays() {
+  const primary = screen.getPrimaryDisplay();
+  const mode = S().monitorMode || 'primary';
+  if (mode === 'primary') return [{ disp: primary, isPrimary: true, viewMode: 'full' }];
+  const all = screen.getAllDisplays();
+  const secondaryView = mode === 'all-full' ? 'full' : 'clean';
+  return all.map((disp) => ({
+    disp,
+    isPrimary: disp.id === primary.id,
+    viewMode: disp.id === primary.id ? 'full' : secondaryView,
+  }));
 }
 
+function createWallpaper() {
+  const targets = getTargetDisplays();
+  embedded = false;
+
+  for (const { disp, isPrimary, viewMode } of targets) {
+    const b = disp.bounds, wa = disp.workArea;
+    const winOpts = {
+      x: b.x, y: b.y, width: b.width, height: b.height,
+      frame: false, show: false, skipTaskbar: true, resizable: false, movable: false,
+      minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false,
+      backgroundColor: '#060914', title: isPrimary ? 'Nur Live Wallpaper' : 'Nur Live Wallpaper (Secondary)', icon: trayImage(),
+      webPreferences: {
+        preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true,
+        backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', spellcheck: false,
+      },
+    };
+    if (win32.isMac && S().embed) {
+      winOpts.type = 'desktop';
+      winOpts.enableLargerThanScreen = true;
+    }
+    const win = new BrowserWindow(winOpts);
+    const entry = { win, displayId: disp.id, bounds: b, isPrimary, viewMode, embedded: false, lastCovered: null };
+    wallWins.push(entry);
+
+    const insets = { top: wa.y - b.y, left: wa.x - b.x, right: b.x + b.width - (wa.x + wa.width), bottom: b.y + b.height - (wa.y + wa.height) };
+    const qs = new URLSearchParams({
+      insets: JSON.stringify(insets),
+      role: isPrimary ? 'primary' : 'secondary',
+      mode: viewMode,
+    });
+    win.loadURL(`app://bundle/renderer/index.html?${qs}`);
+
+    win.once('ready-to-show', () => {
+      win.showInactive();
+      entry.embedded = false;
+      if (S().embed && win32.available) {
+        try { entry.embedded = win32.embedWindow(win, { hideIcons: isPrimary }); } catch (e) { console.warn('embed gagal', e); }
+      }
+      if (entry.embedded) embedded = true;
+      if (!entry.embedded && isPrimary) { win.setSkipTaskbar(false); }
+      win.webContents.send('embed-state', { embedded: entry.embedded, win32: win32.available });
+      if (DEV && isPrimary) win.webContents.openDevTools({ mode: 'detach' });
+    });
+
+    win.on('closed', () => {
+      win32.unembedWindow(win);
+      wallWins = wallWins.filter((x) => x.win !== win);
+      if (!quitting && wallWins.length === 0) {
+        setTimeout(() => { if (wallWins.length === 0 && !quitting) createWallpaper(); }, 1500);
+      }
+    });
+    win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+    win.webContents.on('console-message', (_e, level, msg, line, src) => {
+      if (level >= 2) console.error(`[renderer:${level}] ${msg} (${src}:${line})`);
+    });
+    win.webContents.on('render-process-gone', () => { if (!quitting && !win.isDestroyed()) win.reload(); });
+  }
+}
+
+let recreateTimer = null;
 function recreateWallpaper() {
-  if (wallWin && !wallWin.isDestroyed()) { const w = wallWin; wallWin = null; w.removeAllListeners('closed'); w.destroy(); }
+  clearTimeout(recreateTimer);
+  const old = [...wallWins];
+  wallWins = [];
+  embedded = false;
+  for (const item of old) {
+    if (!item.win.isDestroyed()) {
+      win32.unembedWindow(item.win);
+      item.win.removeAllListeners('closed');
+      item.win.destroy();
+    }
+  }
   createWallpaper();
 }
 
@@ -210,7 +256,8 @@ function startLock({ prayer, start, end, playAdzan, test = false }) {
     });
   }, 500);
   send('lock-state', { locked: true, prayer, end });
-  if (playAdzan) send('play-adzan', { prayer, canStop: false });
+  if (playAdzan) sendPrimary('play-adzan', { prayer, canStop: false });
+  powerMonitor.removeListener('resume', checkLockOnResume);
   powerMonitor.on('resume', checkLockOnResume);
 }
 
@@ -218,6 +265,7 @@ function endLock(reason) {
   if (!lockState) return;
   const st = lockState; lockState = null;
   clearInterval(st.enforcer);
+  powerMonitor.removeListener('resume', checkLockOnResume);
   win32.blockKeyboard(false);
   for (const w of st.windows) { if (!w.isDestroyed()) { w.setClosable(true); w.destroy(); } }
   send('lock-state', { locked: false, prayer: st.prayer, reason });
@@ -266,7 +314,7 @@ function triggerPrayer(p, t) {
   if (lockEnabledFor(p)) {
     startLock({ prayer: p, start: t, end: t + st.lock.duration * 60000, playAdzan: adzanEnabledFor(p) });
   } else if (adzanEnabledFor(p)) {
-    send('play-adzan', { prayer: p, canStop: false });
+    sendPrimary('play-adzan', { prayer: p, canStop: false });
   }
   notify(`🕌 Waktu Shalat ${LABELS[p]}`, `Telah masuk waktu ${LABELS[p]} (${hhmm(new Date(t))}) untuk ${st.location.name || 'wilayah Anda'}. Hayya ‘alash-shalah.`, { urgent: true, silent: true });
 }
@@ -309,7 +357,7 @@ function tick() {
     const dt = times.duha.getTime() + (st.duha.afterStart || 0) * 60000;
     once(`${dk}:duha`, now >= dt && now < dt + W, () => {
       notify('☀️ Waktunya Shalat Duha', `Waktu Duha hingga ${hhmm(times.duhaEnd)}. Luangkan sejenak untuk 2–8 rakaat.`, { urgent: true });
-      send('duha', { until: times.duhaEnd.getTime() });
+      sendPrimary('duha', { until: times.duhaEnd.getTime() });
     });
   }
 
@@ -371,7 +419,7 @@ function buildTray() {
   const menu = () => Menu.buildFromTemplate([
     { label: 'Nur Live Wallpaper', enabled: false },
     { type: 'separator' },
-    { label: 'Pengaturan…', click: () => send('open-settings') },
+    { label: 'Pengaturan…', click: () => sendPrimary('open-settings') },
     {
       label: 'Ganti Background',
       submenu: [
@@ -382,7 +430,7 @@ function buildTray() {
       ],
     },
     { label: 'Muat ulang wallpaper', click: () => recreateWallpaper() },
-    { label: 'Uji adzan', click: () => send('play-adzan', { prayer: 'dzuhur', test: true, canStop: true }) },
+    { label: 'Uji adzan', click: () => sendPrimary('play-adzan', { prayer: 'dzuhur', test: true, canStop: true }) },
     { label: 'Uji kunci layar (20 detik)', click: () => startLock({ prayer: 'dzuhur', start: Date.now(), end: Date.now() + 20000, playAdzan: false, test: true }) },
     { type: 'separator' },
     { label: win32.isMac ? 'Mulai bersama macOS' : 'Mulai bersama Windows', type: 'checkbox', checked: !!S().autostart, click: (i) => { store.patchSettings({ autostart: i.checked }); applyAutostart(); } },
@@ -392,7 +440,7 @@ function buildTray() {
   ]);
   tray.setContextMenu(menu());
   tray.on('right-click', () => tray.setContextMenu(menu()));
-  tray.on('double-click', () => send('open-settings'));
+  tray.on('double-click', () => sendPrimary('open-settings'));
 }
 
 /* ------------------------------ IPC ------------------------------ */
@@ -403,19 +451,25 @@ function registerIpc() {
     settings: S(), events: store.get('events'), todos: store.get('todos'), notes: store.get('notes'), ramadhanLog: store.get('ramadhanLog') || {},
     embedded, win32: win32.available, version: app.getVersion(), lock: lockState ? { prayer: lockState.prayer, end: lockState.end } : null,
   }));
-  ipcMain.handle('settings:patch', (_e, patch) => {
+  ipcMain.handle('settings:patch', (e, patch) => {
     const before = JSON.stringify([S().location, S().method]);
     const st = store.patchSettings(patch);
     if ('autostart' in patch) applyAutostart();
     if (JSON.stringify([st.location, st.method]) !== before) send('prayer-updated', null);
-    if (patch.embed !== undefined) setTimeout(recreateWallpaper, 300);
+    send('settings', st, { exceptWebContentsId: e.sender.id });
+    if (patch.embed !== undefined || patch.monitorMode !== undefined) {
+      clearTimeout(recreateTimer);
+      recreateTimer = setTimeout(recreateWallpaper, 250);
+    }
     return st;
   });
-  ipcMain.handle('data:set', (_e, key, value) => {
+  ipcMain.handle('data:set', (e, key, value) => {
     if (!['events', 'todos', 'notes', 'ramadhanLog'].includes(key)) return false;
     store.set(key, value);
+    send('data', { key, value }, { exceptWebContentsId: e.sender.id });
     return true;
   });
+  ipcMain.handle('displays:count', () => screen.getAllDisplays().length);
   ipcMain.handle('prayer:get', (_e, ms) => {
     const d = ms ? new Date(ms) : new Date();
     const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
@@ -468,14 +522,16 @@ function registerIpc() {
   ipcMain.handle('lock:test', (_e, seconds = 20) => { startLock({ prayer: 'dzuhur', start: Date.now(), end: Date.now() + seconds * 1000, playAdzan: true, test: true }); return true; });
   ipcMain.handle('notify', (_e, title, body) => { notify(title, body); return true; });
   ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
-  ipcMain.handle('input:focus', (_e, active) => {
-    if (!wallWin || wallWin.isDestroyed()) return false;
-    if (embedded) {
-      const ok = win32.setInputFocus(wallWin, !!active);
-      if (active) { wallWin.focus(); wallWin.webContents.focus(); }
+  ipcMain.handle('input:focus', (e, active) => {
+    const targetWin = BrowserWindow.fromWebContents(e.sender) || primaryWall();
+    if (!targetWin || targetWin.isDestroyed()) return false;
+    const entry = wallWins.find((x) => x.win === targetWin);
+    if (entry?.embedded) {
+      const ok = win32.setInputFocus(targetWin, !!active);
+      if (active) { targetWin.focus(); targetWin.webContents.focus(); }
       return ok;
     }
-    if (active) { wallWin.focus(); wallWin.webContents.focus(); }
+    if (active) { targetWin.focus(); targetWin.webContents.focus(); }
     return true;
   });
   ipcMain.handle('icons:restore', () => { win32.restoreDesktopIcons(); return true; });
@@ -556,34 +612,25 @@ app.whenReady().then(async () => {
 
   // watchdog: pasang ulang bila Explorer restart
   setInterval(() => {
-    if (embedded && wallWin && !wallWin.isDestroyed() && !win32.embedAlive()) {
+    if (embedded && wallWins.length > 0 && !win32.embedAlive()) {
       console.log('[watchdog] desktop berubah, menanam ulang');
       recreateWallpaper();
     }
   }, 4000);
 
-  const trimAll = () => {
-    try {
-      const pids = app.getAppMetrics().map((m) => m.pid);
-      win32.trimMemory(pids);
-    } catch { win32.trimMemory(); }
-  };
-
-  // jeda animasi saat aplikasi maximized/fullscreen menutupi wallpaper
-  let lastCovered = null;
+  // jeda animasi per monitor saat aplikasi maximized/fullscreen menutupi monitor tersebut
   setInterval(() => {
-    let covered = false;
-    try { covered = win32.foregroundCoversDesktop(); } catch { }
-    if (covered !== lastCovered) {
-      lastCovered = covered;
-      send('occlusion', covered);
-      if (covered) { trimAll(); session.defaultSession.clearCache().catch(() => {}); }
+    const ownWins = wallWins.map((x) => x.win);
+    for (const item of wallWins) {
+      if (item.win.isDestroyed()) continue;
+      let covered = false;
+      try { covered = win32.foregroundCoversDesktop(ownWins, item.bounds); } catch { }
+      if (covered !== item.lastCovered) {
+        item.lastCovered = covered;
+        item.win.webContents.send('occlusion', covered);
+      }
     }
   }, 1500);
-
-  // pangkas working set semua proses Electron setelah startup & berkala setiap 2 menit
-  setTimeout(() => { trimAll(); session.defaultSession.clearCache().catch(() => {}); }, 6000);
-  setInterval(() => { trimAll(); }, 120000);
 
   powerMonitor.on('resume', () => { send('prayer-updated', null); tick(); });
 
@@ -599,10 +646,12 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('second-instance', () => send('open-settings'));
+app.on('second-instance', () => sendPrimary('open-settings'));
 app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault?.(); });
 app.on('will-quit', () => {
-  try { win32.setInputFocus(wallWin, false); } catch { }
+  for (const item of wallWins) {
+    try { win32.setInputFocus(item.win, false); } catch { }
+  }
   try { win32.blockKeyboard(false); } catch { }
   win32.restoreDesktopIcons();
   store && store.flush();

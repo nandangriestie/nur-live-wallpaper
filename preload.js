@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('nur', {
   fetchQuranVerse: (key) => ipcRenderer.invoke('quran:fetch', key),
   quit: () => ipcRenderer.invoke('app:quit'),
   focusInput: (active) => ipcRenderer.invoke('input:focus', !!active),
+  displayCount: () => ipcRenderer.invoke('displays:count'),
   clearCache: () => { try { webFrame.clearCache(); } catch { } },
   on,
 });

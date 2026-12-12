@@ -33,7 +33,8 @@ const DEFAULT_DB = {
     hijriOffset: 0,
     autostart: true,
     embed: true,
-    fps: 24,
+    monitorMode: 'primary', // 'primary' | 'all-clean' | 'all-full'
+    fps: 30,
     quality: 'high',
     background: {
       mode: 'nabawi',
