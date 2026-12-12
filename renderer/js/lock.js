@@ -3,10 +3,8 @@
  * Menampilkan latar Three.js tenang, hitung mundur, pemutaran adzan, dan opsi buka darurat (tahan 5 dtk).
  */
 import * as THREE from '../../node_modules/three/build/three.module.js';
-import { adzanPlayer } from './adzan.js';
 
 const pad = (n) => String(n).padStart(2, '0');
-const isPrimary = new URLSearchParams(location.search).get('primary') !== '0';
 
 // Three.js latar malam tenang + mandala emas
 function initScene() {
@@ -113,15 +111,16 @@ async function init() {
   tick();
   setInterval(tick, 250);
 
-  // Putar adzan di monitor utama
-  if (isPrimary && info.playAdzan) {
-    const pill = document.getElementById('audio-pill');
-    adzanPlayer.onState = (playing) => { pill.hidden = !playing; };
-    adzanPlayer.play({ prayer: info.prayer, volume: info.volume ?? 0.85 });
-    document.getElementById('btn-mute').onclick = () => adzanPlayer.stop();
+  // Indikator adzan berkumandang (diputar dari jendela wallpaper utama agar tidak terputus saat buka darurat)
+  const pill = document.getElementById('audio-pill');
+  if (info.playAdzan || info.adzanActive) {
+    pill.hidden = !info.adzanActive && !info.playAdzan;
   }
+  window.nur.on('adzan-status', (playing) => {
+    pill.hidden = !playing;
+  });
 
-  // Tombol buka darurat (tahan 5 detik — atau 2 detik di mode uji)
+  // Tombol buka darurat (tahan 5 detik — atau 2 detik di mode uji); adzan tetap lanjut sampai selesai
   if (info.emergency || info.test) {
     const wrap = document.getElementById('emg-wrap');
     const btn = document.getElementById('emg-btn');
@@ -141,7 +140,7 @@ async function init() {
       timer = setInterval(() => {
         const p = Math.min(1, (Date.now() - startAt) / holdMs);
         fill.style.width = (p * 100) + '%';
-        if (p >= 1) { cancel(); adzanPlayer.stop(); window.nur.emergencyUnlock(); }
+        if (p >= 1) { cancel(); window.nur.emergencyUnlock(); }
       }, 50);
     });
     btn.addEventListener('pointerup', cancel);

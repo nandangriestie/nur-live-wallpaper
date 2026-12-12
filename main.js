@@ -37,6 +37,7 @@ protocol.registerSchemesAsPrivileged([
 
 let store, tray, wallWin = null, embedded = false, quitting = false;
 let lockState = null; // { prayer, start, end, windows: [], test }
+let adzanActive = false;
 const fired = new Set();
 let lastDayKey = '';
 
@@ -54,6 +55,13 @@ function prayerTimes(date = new Date()) {
 
 function send(channel, payload) {
   if (wallWin && !wallWin.isDestroyed()) wallWin.webContents.send(channel, payload);
+}
+
+function sendLock(channel, payload) {
+  if (!lockState) return;
+  for (const w of lockState.windows) {
+    if (!w.isDestroyed()) w.webContents.send(channel, payload);
+  }
 }
 
 function notify(title, body, { urgent = false, silent = true } = {}) {
@@ -202,6 +210,7 @@ function startLock({ prayer, start, end, playAdzan, test = false }) {
     });
   }, 500);
   send('lock-state', { locked: true, prayer, end });
+  if (playAdzan) send('play-adzan', { prayer, canStop: false });
   powerMonitor.on('resume', checkLockOnResume);
 }
 
@@ -257,7 +266,7 @@ function triggerPrayer(p, t) {
   if (lockEnabledFor(p)) {
     startLock({ prayer: p, start: t, end: t + st.lock.duration * 60000, playAdzan: adzanEnabledFor(p) });
   } else if (adzanEnabledFor(p)) {
-    send('play-adzan', { prayer: p });
+    send('play-adzan', { prayer: p, canStop: false });
   }
   notify(`🕌 Waktu Shalat ${LABELS[p]}`, `Telah masuk waktu ${LABELS[p]} (${hhmm(new Date(t))}) untuk ${st.location.name || 'wilayah Anda'}. Hayya ‘alash-shalah.`, { urgent: true, silent: true });
 }
@@ -373,7 +382,7 @@ function buildTray() {
       ],
     },
     { label: 'Muat ulang wallpaper', click: () => recreateWallpaper() },
-    { label: 'Uji adzan', click: () => send('play-adzan', { prayer: 'dzuhur', test: true }) },
+    { label: 'Uji adzan', click: () => send('play-adzan', { prayer: 'dzuhur', test: true, canStop: true }) },
     { label: 'Uji kunci layar (20 detik)', click: () => startLock({ prayer: 'dzuhur', start: Date.now(), end: Date.now() + 20000, playAdzan: false, test: true }) },
     { type: 'separator' },
     { label: win32.isMac ? 'Mulai bersama macOS' : 'Mulai bersama Windows', type: 'checkbox', checked: !!S().autostart, click: (i) => { store.patchSettings({ autostart: i.checked }); applyAutostart(); } },
@@ -446,9 +455,13 @@ function registerIpc() {
     broadcastSettings();
     return st;
   });
+  ipcMain.on('adzan:status', (_e, playing) => {
+    adzanActive = !!playing;
+    sendLock('adzan-status', adzanActive);
+  });
   ipcMain.handle('lock:info', () => lockState && {
     prayer: lockState.prayer, label: LABELS[lockState.prayer], start: lockState.start, end: lockState.end, test: lockState.test,
-    playAdzan: lockState.playAdzan, emergency: S().lock.emergency, volume: S().adzan.volume, location: S().location.name,
+    playAdzan: lockState.playAdzan, adzanActive, emergency: S().lock.emergency, volume: S().adzan.volume, location: S().location.name,
     time: hhmm(new Date(lockState.start)),
   });
   ipcMain.handle('lock:emergency', () => { if (lockState && (S().lock.emergency || lockState.test)) endLock('darurat'); return true; });

@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('nur', {
   pickBackground: () => ipcRenderer.invoke('bg:pick'),
   clearBackground: () => ipcRenderer.invoke('bg:clear'),
   lockInfo: () => ipcRenderer.invoke('lock:info'),
+  reportAdzanStatus: (playing) => ipcRenderer.send('adzan:status', !!playing),
   emergencyUnlock: () => ipcRenderer.invoke('lock:emergency'),
   testLock: (s) => ipcRenderer.invoke('lock:test', s),
   notify: (t, b) => ipcRenderer.invoke('notify', t, b),

@@ -820,11 +820,15 @@ function showToast({ title, body }) {
   setTimeout(dismiss, 9000);
 }
 
-function playAdzanNow(prayer = 'dzuhur') {
+let adzanCanStop = false;
+
+function playAdzanNow(prayer = 'dzuhur', { canStop = false } = {}) {
+  adzanCanStop = !!canStop;
   adzanPlayer.play({ prayer, volume: state.settings?.adzan?.volume ?? 0.85 });
 }
 
 adzanPlayer.onState = (playing, prayer) => {
+  window.nur.reportAdzanStatus?.(playing);
   const bar = document.getElementById('adzan-bar');
   if (!playing) { bar.hidden = true; return; }
   const lbl = state.prayer?.labels?.[prayer] || 'Shalat';
@@ -832,9 +836,10 @@ adzanPlayer.onState = (playing, prayer) => {
   bar.innerHTML = `
     <div class="wave"><i></i><i></i><i></i><i></i></div>
     <div><b>Adzan ${lbl} berkumandang</b> <span>· Hayya ‘alash-shalah</span></div>
-    <button class="btn sm danger" id="az-stop">Hentikan</button>
+    ${adzanCanStop ? `<button class="btn sm danger" id="az-stop">Hentikan</button>` : ''}
   `;
-  bar.querySelector('#az-stop').onclick = () => adzanPlayer.stop();
+  const stopBtn = bar.querySelector('#az-stop');
+  if (stopBtn) stopBtn.onclick = () => { if (adzanCanStop) adzanPlayer.stop(); };
 };
 
 let rotateTimer = null;
@@ -878,7 +883,7 @@ function openSettings() {
   openSettingsModal({
     settings: state.settings,
     onPatch: patchSettings,
-    onTestAdzan: () => playAdzanNow('dzuhur'),
+    onTestAdzan: () => playAdzanNow('dzuhur', { canStop: true }),
     onTestLock: () => window.nur.testLock(20),
   });
 }
@@ -1005,13 +1010,12 @@ async function init() {
     renderCalendarCard();
   });
   window.nur.on('toast', (t) => showToast(t));
-  window.nur.on('play-adzan', ({ prayer }) => playAdzanNow(prayer));
+  window.nur.on('play-adzan', ({ prayer, canStop }) => playAdzanNow(prayer, { canStop: !!canStop }));
   window.nur.on('open-settings', () => openSettings());
   window.nur.on('occlusion', (covered) => { scene?.setPaused(covered); if (covered) window.nur.clearCache(); });
   setTimeout(() => window.nur.clearCache(), 8000);
   setInterval(() => window.nur.clearCache(), 300000);
   window.nur.on('lock-state', ({ locked }) => {
-    if (locked) adzanPlayer.stop();
     scene?.setPaused(locked);
   });
   window.nur.on('duha', ({ until }) => {
