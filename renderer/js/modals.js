@@ -218,8 +218,11 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
   let cur = JSON.parse(JSON.stringify(settings));
 
   const patch = async (p) => {
+    const bodyEl = document.getElementById('set-body');
+    const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
     cur = await onPatch(p);
     renderMain();
+    if (bodyEl) bodyEl.scrollTop = prevScroll;
   };
 
   openBackdrop(`
@@ -235,7 +238,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         <button id="set-quit" style="color:var(--danger)"><span class="si" style="background:rgba(255,122,138,.2);color:var(--danger)">${ICONS.x}</span>Keluar Aplikasi</button>
       </aside>
       <div class="set-main">
-        <div class="modal-h" style="padding-bottom:0">
+        <div class="modal-h">
           <h2 id="set-title"></h2>
           <button class="icon-btn" data-close>${ICONS.x}</button>
         </div>
@@ -250,6 +253,8 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         tab = b.dataset.tab;
         el.querySelectorAll('.set-side [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
         renderMain();
+        const bodyEl = el.querySelector('#set-body');
+        if (bodyEl) bodyEl.scrollTop = 0;
       };
     });
 
