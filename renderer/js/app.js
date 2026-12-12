@@ -964,14 +964,17 @@ async function init() {
     }, 60);
   });
 
-  // Klik area kosong
-  document.addEventListener('click', () => { document.getElementById('ctx').hidden = true; });
-  document.getElementById('icons').addEventListener('click', () => selectIcon(null));
-  document.getElementById('icons').addEventListener('contextmenu', (e) => {
-    e.preventDefault(); showContextMenu(e.clientX, e.clientY, null);
+  // Klik & Klik Kanan di seluruh area wallpaper
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button === 0 && !e.target.closest('#ctx')) {
+      document.getElementById('ctx').hidden = true;
+    }
   });
-  document.getElementById('hero').addEventListener('contextmenu', (e) => {
-    e.preventDefault(); showContextMenu(e.clientX, e.clientY, null);
+  document.getElementById('icons').addEventListener('click', () => selectIcon(null));
+  window.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('input, textarea, .modal-back, #ctx')) return;
+    e.preventDefault();
+    showContextMenu(e.clientX, e.clientY, null);
   });
 
   await refreshPrayer();
