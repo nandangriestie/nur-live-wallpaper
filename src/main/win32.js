@@ -91,13 +91,15 @@ function findDesktop() {
   return result;
 }
 
-let embedded = null; // { hwnd, defView, listView }
+const embeddedMap = new Map(); // hwnd -> { hwnd, defView, host, listView }
+let lastDesktop = null;
 
 /** Tanamkan jendela sebagai anak SHELLDLL_DefView sehingga berada di lapisan desktop dan tetap bisa diklik. */
 function embedWindow(win, { hideIcons = true } = {}) {
-  if (!ok) return false;
+  if (!ok || !win || win.isDestroyed()) return false;
   const d = findDesktop();
   if (!d) return false;
+  lastDesktop = d;
   const hwnd = hwndOf(win);
   const wr = {}; api.GetWindowRect(hwnd, wr);
   const pr = {}; api.GetWindowRect(d.defView, pr);
@@ -109,23 +111,30 @@ function embedWindow(win, { hideIcons = true } = {}) {
   api.SetWindowPos(hwnd, HWND_TOP, wr.left - pr.left, wr.top - pr.top, wr.right - wr.left, wr.bottom - wr.top,
     SWP_SHOWWINDOW | SWP_FRAMECHANGED | SWP_NOACTIVATE);
   if (hideIcons && d.listView) api.ShowWindow(d.listView, 0);
-  embedded = { hwnd, defView: d.defView, host: d.host, listView: d.listView };
+  embeddedMap.set(hwnd, { hwnd, defView: d.defView, host: d.host, listView: d.listView });
   return true;
+}
+
+function unembedWindow(win) {
+  if (!ok || !win || win.isDestroyed()) return;
+  try { embeddedMap.delete(hwndOf(win)); } catch { }
 }
 
 /* ---------------- Fokus keyboard saat tertanam di desktop ---------------- */
 let attachedTids = null; // [wallTid, defTid]
 function setInputFocus(win, enable) {
-  if (!ok || !embedded || !win || win.isDestroyed()) return false;
+  if (!ok || !win || win.isDestroyed()) return false;
   try {
     const wallHwnd = hwndOf(win);
+    const emb = embeddedMap.get(wallHwnd);
+    if (!emb) return false;
     const wallTid = api.GetWindowThreadProcessId(wallHwnd, 0);
-    const defTid = api.GetWindowThreadProcessId(embedded.defView, 0);
+    const defTid = api.GetWindowThreadProcessId(emb.defView, 0);
     if (enable) {
       if (wallTid && defTid && wallTid !== defTid && !attachedTids) {
         if (api.AttachThreadInput(wallTid, defTid, true)) attachedTids = [wallTid, defTid];
       }
-      if (embedded.host) api.SetForegroundWindow(embedded.host);
+      if (emb.host) api.SetForegroundWindow(emb.host);
       const renderHwnd = api.FindWindowExW(wallHwnd, 0, 'Chrome_RenderWidgetHostHWND', null);
       api.SetFocus(renderHwnd || wallHwnd);
       return true;
@@ -143,16 +152,24 @@ function setInputFocus(win, enable) {
 }
 
 /** Cek apakah tertanam masih valid (Explorer bisa restart). */
-function embedAlive() {
-  if (!ok || !embedded) return false;
-  return api.IsWindow(embedded.defView) && Number(api.GetParent(embedded.hwnd)) === Number(embedded.defView);
+function embedAlive(win) {
+  if (!ok || embeddedMap.size === 0) return false;
+  if (win && !win.isDestroyed()) {
+    const emb = embeddedMap.get(hwndOf(win));
+    if (!emb) return false;
+    return api.IsWindow(emb.defView) && Number(api.GetParent(emb.hwnd)) === Number(emb.defView);
+  }
+  for (const emb of embeddedMap.values()) {
+    if (!api.IsWindow(emb.defView) || Number(api.GetParent(emb.hwnd)) !== Number(emb.defView)) return false;
+  }
+  return true;
 }
 
 function restoreDesktopIcons() {
   if (!ok) return;
   try {
     const d = findDesktop();
-    const lv = (d && d.listView) || (embedded && embedded.listView);
+    const lv = (d && d.listView) || (lastDesktop && lastDesktop.listView);
     if (lv) api.ShowWindow(lv, 5);
   } catch (e) { console.warn(e); }
 }
@@ -182,20 +199,29 @@ function blockKeyboard(enable) {
   return true;
 }
 
-/** True bila jendela aktif adalah aplikasi maximized / fullscreen di layar utama. */
-function foregroundCoversDesktop() {
+/** True bila jendela aktif adalah aplikasi maximized / fullscreen yang menutupi area monitor tertentu. */
+function foregroundCoversDesktop(ownWins = [], displayBounds = null) {
   if (!ok) return false;
   const fg = api.GetForegroundWindow();
   if (!fg) return false;
+  const fgNum = Number(fg);
   const cls = className(fg);
-  if (cls === 'Progman' || cls === 'WorkerW' || cls === 'Shell_TrayWnd') return false;
-  if (embedded && Number(fg) === Number(embedded.hwnd)) return false;
+  if (cls === 'Progman' || cls === 'WorkerW' || cls === 'Shell_TrayWnd' || cls === 'Shell_SecondaryTrayWnd') return false;
+  if (embeddedMap.has(fgNum)) return false;
+  for (const w of ownWins) {
+    if (w && !w.isDestroyed()) {
+      try { if (Number(hwndOf(w)) === fgNum) return false; } catch { }
+    }
+  }
   const r = {}; api.GetWindowRect(fg, r);
-  const cx = api.GetSystemMetrics(0), cy = api.GetSystemMetrics(1);
+  const bx = displayBounds ? displayBounds.x : 0;
+  const by = displayBounds ? displayBounds.y : 0;
+  const bw = displayBounds ? displayBounds.width : api.GetSystemMetrics(0);
+  const bh = displayBounds ? displayBounds.height : api.GetSystemMetrics(1);
   const midX = (r.left + r.right) / 2, midY = (r.top + r.bottom) / 2;
-  if (midX < 0 || midX > cx || midY < 0 || midY > cy) return false;
+  if (midX < bx || midX > bx + bw || midY < by || midY > by + bh) return false;
   if (api.IsZoomed(fg)) return true;
-  return r.left <= 0 && r.top <= 0 && r.right >= cx && r.bottom >= cy;
+  return r.left <= bx && r.top <= by && r.right >= bx + bw && r.bottom >= by + bh;
 }
 
 function trimMemory(pids = []) {
@@ -217,5 +243,5 @@ function trimMemory(pids = []) {
 
 module.exports = {
   get available() { return ok; },
-  embedWindow, embedAlive, restoreDesktopIcons, blockKeyboard, foregroundCoversDesktop, findDesktop, trimMemory, setInputFocus,
+  embedWindow, unembedWindow, embedAlive, restoreDesktopIcons, blockKeyboard, foregroundCoversDesktop, findDesktop, trimMemory, setInputFocus,
 };

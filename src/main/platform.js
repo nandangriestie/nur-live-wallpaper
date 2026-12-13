@@ -31,8 +31,12 @@ function embedWindow(win, opts = {}) {
   return false;
 }
 
-function embedAlive() {
-  if (isWin && win32) return win32.embedAlive();
+function unembedWindow(win) {
+  if (isWin && win32) return win32.unembedWindow(win);
+}
+
+function embedAlive(win) {
+  if (isWin && win32) return win32.embedAlive(win);
   return isMac; // di macOS, BrowserWindow type:'desktop' dikelola langsung oleh WindowServer
 }
 
@@ -50,8 +54,8 @@ function blockKeyboard(enable) {
   return isMac;
 }
 
-function foregroundCoversDesktop() {
-  if (isWin && win32) return win32.foregroundCoversDesktop();
+function foregroundCoversDesktop(ownWins = [], displayBounds = null) {
+  if (isWin && win32) return win32.foregroundCoversDesktop(ownWins, displayBounds);
   return false;
 }
 
@@ -75,6 +79,7 @@ module.exports = {
   isMac,
   get available() { return isWin ? !!(win32 && win32.available) : isMac; },
   embedWindow,
+  unembedWindow,
   embedAlive,
   restoreDesktopIcons,
   blockKeyboard,

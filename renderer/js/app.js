@@ -48,9 +48,15 @@ const state = {
 
 let scene = null;
 
-/* ======================== Insets ======================== */
+/* ======================== Insets & Monitor Role ======================== */
+const urlParams = new URLSearchParams(location.search);
+const WINDOW_ROLE = urlParams.get('role') || 'primary';
+const VIEW_MODE = urlParams.get('mode') || 'full';
+const IS_CLEAN_SECONDARY = WINDOW_ROLE === 'secondary' && VIEW_MODE === 'clean';
+if (IS_CLEAN_SECONDARY) document.body.classList.add('secondary-clean');
+
 try {
-  const q = new URLSearchParams(location.search).get('insets');
+  const q = urlParams.get('insets');
   if (q) {
     const ins = JSON.parse(q);
     const rs = document.documentElement.style;
@@ -874,8 +880,10 @@ async function patchSettings(patch) {
   scene?.setOptions({ fps: state.settings.fps, quality: state.settings.quality });
   applyBackground();
   renderClock(true);
-  renderPrayerCard();
-  renderCalendarCard();
+  if (!IS_CLEAN_SECONDARY) {
+    renderPrayerCard();
+    renderCalendarCard();
+  }
   return state.settings;
 }
 
@@ -915,12 +923,15 @@ function openRamadhanHub() {
 
 async function refreshPrayer() {
   state.prayer = await window.nur.prayer();
-  renderClock();
-  renderPrayerCard();
-  renderAgendaCard();
+  renderClock(true);
+  if (!IS_CLEAN_SECONDARY) {
+    renderPrayerCard();
+    renderAgendaCard();
+  }
 }
 
 async function loadDesktop() {
+  if (IS_CLEAN_SECONDARY) return;
   state.desktop = await window.nur.desktopItems();
   renderDesktopIcons();
 }
@@ -985,25 +996,41 @@ async function init() {
   await refreshPrayer();
   renderAyah();
   document.getElementById('ayah').onclick = () => { state.ayahIdx++; renderAyah(); };
-  renderCalendarCard();
-  renderTodoCard();
-  renderNotesCard();
-  loadDesktop();
+  if (!IS_CLEAN_SECONDARY) {
+    renderCalendarCard();
+    renderTodoCard();
+    renderNotesCard();
+    loadDesktop();
+  }
 
   // Timer 1 detik untuk jam & countdown
   setInterval(renderClock, 1000);
   // Ganti ayat tiap 4 menit
   setInterval(() => { state.ayahIdx++; renderAyah(); }, 240000);
   // Refresh agenda tiap menit (highlight event berjalan)
-  setInterval(renderAgendaCard, 60000);
+  if (!IS_CLEAN_SECONDARY) setInterval(renderAgendaCard, 60000);
 
   // IPC events dari main process
-  window.nur.on('settings', (s) => { state.settings = s; applyBackground(); renderClock(true); renderPrayerCard(); renderCalendarCard(); });
+  window.nur.on('settings', (s) => {
+    state.settings = s;
+    scene?.setOptions({ fps: s.fps, quality: s.quality });
+    applyBackground();
+    renderClock(true);
+    if (!IS_CLEAN_SECONDARY) {
+      renderPrayerCard();
+      renderCalendarCard();
+    }
+  });
   window.nur.on('prayer-updated', () => refreshPrayer());
   window.nur.on('desktop-changed', () => loadDesktop());
-  window.nur.on('day-changed', () => { state.todoDue = dayKey(new Date()); refreshPrayer(); renderCalendarCard(); renderTodoCard(); });
+  window.nur.on('day-changed', () => {
+    state.todoDue = dayKey(new Date());
+    refreshPrayer();
+    if (!IS_CLEAN_SECONDARY) { renderCalendarCard(); renderTodoCard(); }
+  });
   window.nur.on('data', ({ key, value }) => {
     state[key] = value;
+    if (IS_CLEAN_SECONDARY) return;
     if (key === 'todos') renderTodoCard();
     if (key === 'events') renderAgendaCard();
     if (key === 'notes') renderNotesCard();
@@ -1012,9 +1039,7 @@ async function init() {
   window.nur.on('toast', (t) => showToast(t));
   window.nur.on('play-adzan', ({ prayer, canStop }) => playAdzanNow(prayer, { canStop: !!canStop }));
   window.nur.on('open-settings', () => openSettings());
-  window.nur.on('occlusion', (covered) => { scene?.setPaused(covered); if (covered) window.nur.clearCache(); });
-  setTimeout(() => window.nur.clearCache(), 8000);
-  setInterval(() => window.nur.clearCache(), 300000);
+  window.nur.on('occlusion', (covered) => { scene?.setPaused(covered); });
   window.nur.on('lock-state', ({ locked }) => {
     scene?.setPaused(locked);
   });
