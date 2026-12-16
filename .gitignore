@@ -7,3 +7,6 @@ dist/
 Thumbs.db
 nur-data.json
 icon-cache/
+*.zip
+*.rar
+*.7z

@@ -227,6 +227,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
   let monitorCount = 1;
   let unameTimer = null;
   let dimTimer = null;
+  let renderMain = () => {};
 
   const mergeLocal = (base, over) => {
     if (Array.isArray(base)) return Array.isArray(over) ? over : base;
@@ -309,7 +310,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
       };
     });
 
-    function renderMain() {
+    renderMain = function () {
       const title = el.querySelector('#set-title');
       const body = el.querySelector('#set-body');
       const loc = cur.location;
@@ -734,7 +735,7 @@ export function openSettingsModal({ settings, onPatch, onTestAdzan, onTestLock }
         });
         body.querySelector('#s-restore').onclick = () => window.nur.restoreIcons();
       }
-    }
+    };
     renderMain();
   });
 }
